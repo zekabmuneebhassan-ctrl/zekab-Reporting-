@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { setUserRole, deleteMember, setImportAccess } from "@/lib/actions";
+import { Avatar } from "@/components/avatar";
 
 interface Props {
   user: {
@@ -15,6 +16,7 @@ interface Props {
   networks: { id: string; name: string }[];
   isSelf: boolean;
   importOpen: boolean;
+  profile?: { name: string; avatarUrl: string | null };
 }
 
 function sameScope(a: string[], b: string[]): boolean {
@@ -23,7 +25,7 @@ function sameScope(a: string[], b: string[]): boolean {
   return [...a].sort().every((v, i) => v === sortedB[i]);
 }
 
-export function UserRow({ user, networks, isSelf, importOpen }: Props) {
+export function UserRow({ user, networks, isSelf, importOpen, profile }: Props) {
   const router = useRouter();
   const [role, setRole] = useState(user.role);
   const [scope, setScope] = useState<string[]>(user.network_scope ?? []);
@@ -79,7 +81,21 @@ export function UserRow({ user, networks, isSelf, importOpen }: Props) {
 
   return (
     <tr className="border-b border-gray-50 align-top">
-      <td className="td font-medium">{user.email}</td>
+      <td className="td font-medium">
+        <div className="flex items-center gap-2">
+          <Avatar
+            url={profile?.avatarUrl ?? null}
+            label={profile?.name || user.email}
+            className="h-8 w-8 rounded-full bg-gray-100 text-xs text-gray-600"
+          />
+          <div>
+            {profile?.name && <div>{profile.name}</div>}
+            <div className={profile?.name ? "text-xs font-normal text-gray-500" : ""}>
+              {user.email}
+            </div>
+          </div>
+        </div>
+      </td>
       <td className="td">
         <select
           className="input w-28"

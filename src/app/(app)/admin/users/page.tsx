@@ -1,6 +1,7 @@
 import { requireRole } from "@/lib/auth";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { getNetworks } from "@/lib/queries";
+import { ownImage } from "@/lib/branding";
 import { PageHeader, EmptyState } from "@/components/ui";
 import { UserRow } from "./user-row";
 import { AddMember } from "./add-member";
@@ -29,6 +30,16 @@ export default async function UsersPage() {
       .map((u) => u.id),
   );
   const users = (data as AdminUser[]) ?? [];
+
+  const profiles = new Map(
+    (auth.data?.users ?? []).map((u) => [
+      u.id,
+      {
+        name: String(u.user_metadata?.full_name ?? "").trim().slice(0, 60),
+        avatarUrl: ownImage(u.user_metadata?.avatar_url),
+      },
+    ]),
+  );
 
   return (
     <div>
@@ -61,6 +72,7 @@ export default async function UsersPage() {
                   key={u.user_id}
                   user={u}
                   importOpen={canImport.has(u.user_id)}
+                  profile={profiles.get(u.user_id)}
                   networks={networks.map((n) => ({ id: n.id, name: n.name }))}
                   isSelf={u.user_id === me.id}
                 />

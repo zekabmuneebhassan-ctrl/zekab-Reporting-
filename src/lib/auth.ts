@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { ownImage } from "@/lib/branding";
 import type { UserRole } from "@/lib/types";
 
 export interface SessionUser {
@@ -10,6 +11,9 @@ export interface SessionUser {
   networkScope: string[] | null;
   /** May use Bulk import: admins always, editors only while an admin allows it. */
   canImport: boolean;
+  /** Chosen by the person on their profile page. */
+  name: string | null;
+  avatarUrl: string | null;
 }
 
 /**
@@ -36,6 +40,8 @@ export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
     id: user.id,
     email: user.email ?? null,
     role,
+    name: String(user.user_metadata?.full_name ?? "").trim().slice(0, 60) || null,
+    avatarUrl: ownImage(user.user_metadata?.avatar_url),
     // app_metadata can only be written with the server's secret key.
     canImport:
       role === "admin" ||
