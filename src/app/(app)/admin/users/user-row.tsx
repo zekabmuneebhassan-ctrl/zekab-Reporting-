@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { setUserRole, deleteMember } from "@/lib/actions";
+import { setUserRole, deleteMember, setImportAccess } from "@/lib/actions";
 
 interface Props {
   user: {
@@ -14,6 +14,7 @@ interface Props {
   };
   networks: { id: string; name: string }[];
   isSelf: boolean;
+  importOpen: boolean;
 }
 
 function sameScope(a: string[], b: string[]): boolean {
@@ -22,7 +23,7 @@ function sameScope(a: string[], b: string[]): boolean {
   return [...a].sort().every((v, i) => v === sortedB[i]);
 }
 
-export function UserRow({ user, networks, isSelf }: Props) {
+export function UserRow({ user, networks, isSelf, importOpen }: Props) {
   const router = useRouter();
   const [role, setRole] = useState(user.role);
   const [scope, setScope] = useState<string[]>(user.network_scope ?? []);
@@ -51,6 +52,17 @@ export function UserRow({ user, networks, isSelf }: Props) {
   }
 
   const scopeEnabled = role === "editor";
+  const [switching, setSwitching] = useState(false);
+
+  // Takes effect at once; it is separate from the role's Save button.
+  async function toggleImport() {
+    setSwitching(true);
+    setRemoveError(null);
+    const res = await setImportAccess(user.user_id, !importOpen);
+    if (res.ok) router.refresh();
+    else setRemoveError(res.error ?? "Could not change file import.");
+    setSwitching(false);
+  }
 
   async function save() {
     setBusy(true);
@@ -104,6 +116,32 @@ export function UserRow({ user, networks, isSelf }: Props) {
           </div>
         ) : (
           <span className="text-xs text-gray-400">n/a</span>
+        )}
+      </td>
+      <td className="td">
+        {user.role === "editor" ? (
+          <button
+            type="button"
+            role="switch"
+            aria-checked={importOpen}
+            aria-label={`File import for ${user.email}`}
+            onClick={toggleImport}
+            disabled={switching}
+            className="flex items-center gap-2 text-xs font-medium disabled:opacity-50"
+          >
+            <span
+              className={`flex h-5 w-9 items-center rounded-full p-0.5 transition-colors ${
+                importOpen ? "justify-end bg-green-600" : "justify-start bg-gray-300"
+              }`}
+            >
+              <span className="h-4 w-4 rounded-full bg-white shadow" />
+            </span>
+            {importOpen ? "Open" : "Closed"}
+          </button>
+        ) : (
+          <span className="text-xs text-gray-400">
+            {user.role === "admin" ? "Always open" : "Not allowed"}
+          </span>
         )}
       </td>
       <td className="td text-xs text-gray-500">

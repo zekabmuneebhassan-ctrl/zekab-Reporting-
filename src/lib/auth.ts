@@ -8,6 +8,8 @@ export interface SessionUser {
   email: string | null;
   role: UserRole;
   networkScope: string[] | null;
+  /** May use Bulk import: admins always, editors only while an admin allows it. */
+  canImport: boolean;
 }
 
 /**
@@ -27,11 +29,17 @@ export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
     .eq("user_id", user.id)
     .maybeSingle();
 
+  // Default to the least-privileged role if no row exists yet.
+  const role = (roleRow?.role as UserRole) ?? "viewer";
+
   return {
     id: user.id,
     email: user.email ?? null,
-    // Default to the least-privileged role if no row exists yet.
-    role: (roleRow?.role as UserRole) ?? "viewer",
+    role,
+    // app_metadata can only be written with the server's secret key.
+    canImport:
+      role === "admin" ||
+      (role === "editor" && user.app_metadata?.can_import === true),
     networkScope: roleRow?.network_scope ?? null,
   };
 });
@@ -49,6 +57,13 @@ export async function requireRole(
 ): Promise<SessionUser> {
   const user = await requireUser();
   if (!allowed.includes(user.role)) redirect("/dashboard");
+  return user;
+}
+
+/** Redirects to /dashboard unless this user may import files right now. */
+export async function requireImport(): Promise<SessionUser> {
+  const user = await requireUser();
+  if (!user.canImport) redirect("/dashboard");
   return user;
 }
 

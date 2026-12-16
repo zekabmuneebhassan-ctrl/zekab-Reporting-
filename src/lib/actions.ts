@@ -2,11 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
-import { requireRole, requireUser } from "@/lib/auth";
-import { getMetricsRange } from "@/lib/queries";
+import { requireImport, requireRole, requireUser } from "@/lib/auth";
+import { getApps, getMetricsRange, getNetworks } from "@/lib/queries";
 import { toCsv } from "@/lib/csv";
 import { buildWorkbook } from "@/lib/workbook";
 import { appKey, mergeRows } from "@/lib/import-parse";
+import type { Snapshot } from "@/lib/import-plan";
 
 export interface ActionResult {
   ok: boolean;
@@ -124,9 +125,15 @@ export async function saveNetwork(form: FormData): Promise<ActionResult> {
     ? supabase.from("networks").update(row).eq("id", id)
     : supabase.from("networks").insert(row);
   const { error } = await q;
-  if (error) return { ok: false, error: error.message };
+  if (error) return { ok: false, error: addError(error) };
   revalidatePath("/admin/networks");
   return { ok: true };
+}
+
+function addError(error: { code?: string; message: string }): string {
+  return error.code === "23505"
+    ? "That name already exists. If you deleted it, use Restore instead."
+    : error.message;
 }
 
 /** Admin: create/rename an app under a network. */
@@ -147,8 +154,32 @@ export async function saveApp(form: FormData): Promise<ActionResult> {
     ? supabase.from("apps").update(row).eq("id", id)
     : supabase.from("apps").insert(row);
   const { error } = await q;
-  if (error) return { ok: false, error: error.message };
+  if (error) return { ok: false, error: addError(error) };
   revalidatePath("/admin/networks");
+  return { ok: true };
+}
+
+/**
+ * Admin: "delete" or restore an account or app. This only switches its `active`
+ * flag, so every daily_metrics and 12-hour record stays in the reports.
+ */
+export async function setDeleted(
+  kind: "account" | "app",
+  id: string,
+  deleted: boolean,
+): Promise<ActionResult> {
+  await requireRole(["admin"]);
+  const supabase = createClient();
+  const { data, error } = await supabase
+    .from(kind === "account" ? "networks" : "apps")
+    .update({ active: !deleted })
+    .eq("id", id)
+    .select("id");
+  if (error) return { ok: false, error: error.message };
+  if (!data?.length) return { ok: false, error: "Nothing was changed." };
+  revalidatePath("/admin/networks");
+  revalidatePath("/entry");
+  revalidatePath("/twelve-hour");
   return { ok: true };
 }
 
@@ -165,6 +196,27 @@ export async function setUserRole(form: FormData): Promise<ActionResult> {
   const { error } = await supabase
     .from("user_roles")
     .upsert({ user_id, role, network_scope }, { onConflict: "user_id" });
+  if (error) return { ok: false, error: error.message };
+  // Someone who stops being an editor starts closed if made one again.
+  if (role !== "editor") {
+    const res = await setImportAccess(user_id, false);
+    if (!res.ok) return res;
+  }
+  revalidatePath("/admin/users");
+  return { ok: true };
+}
+
+/** Admin: open or close file import for one editor. */
+export async function setImportAccess(
+  user_id: string,
+  open: boolean,
+): Promise<ActionResult> {
+  await requireRole(["admin"]);
+  if (!user_id) return { ok: false, error: "Missing user." };
+  const admin = createServiceClient();
+  const { error } = await admin.auth.admin.updateUserById(user_id, {
+    app_metadata: { can_import: open },
+  });
   if (error) return { ok: false, error: error.message };
   revalidatePath("/admin/users");
   return { ok: true };
@@ -319,38 +371,6 @@ function generatePassword(): string {
   return out;
 }
 
-/** Bulk upsert daily metrics from a parsed CSV (editor+admin). */
-export async function bulkImportRows(
-  rows: {
-    app_id: string;
-    date: string;
-    admob_revenue?: number;
-    inapp_revenue?: number;
-    campaign_spend?: number;
-    installs?: number;
-    uninstalls?: number;
-    active_users?: number;
-  }[],
-): Promise<ActionResult & { inserted?: number }> {
-  const user = await requireRole(["admin", "editor"]);
-  const supabase = createClient();
-  const payload = rows.map((r) => ({
-    ...r,
-    admob_revenue: r.admob_revenue ?? 0,
-    inapp_revenue: r.inapp_revenue ?? 0,
-    campaign_spend: r.campaign_spend ?? 0,
-    source: "manual" as const,
-    entered_by: user.id,
-  }));
-  const { error } = await supabase
-    .from("daily_metrics")
-    .upsert(payload, { onConflict: "app_id,date" });
-  if (error) return { ok: false, error: error.message };
-  revalidatePath("/dashboard");
-  revalidatePath("/monthly");
-  return { ok: true, inserted: payload.length };
-}
-
 /**
  * Bulk import for a raw worksheet-style CSV (date, app under an account-name
  * header, loosely-named metric columns). Matches apps by name under the given
@@ -362,17 +382,22 @@ export async function bulkImportSmart(
   rows: {
     app: string;
     date: string;
-    admob_revenue: number;
-    inapp_revenue: number;
-    campaign_spend: number;
+    admob_revenue?: number;
+    inapp_revenue?: number;
+    campaign_spend?: number;
     installs?: number;
     uninstalls?: number;
     active_users?: number;
   }[],
 ): Promise<
-  ActionResult & { inserted?: number; createdApps?: number; createdAccount?: boolean }
+  ActionResult & {
+    inserted?: number;
+    createdApps?: number;
+    createdAccount?: boolean;
+    skippedDeleted?: number;
+  }
 > {
-  const user = await requireRole(["admin", "editor"]);
+  const user = await requireImport();
   const name = accountName.trim();
   if (!name) return { ok: false, error: "Missing account name." };
   if (rows.length === 0) return { ok: false, error: "No rows to import." };
@@ -382,9 +407,12 @@ export async function bulkImportSmart(
 
   let { data: net } = await supabase
     .from("networks")
-    .select("id")
+    .select("id, active")
     .eq("name", name)
     .maybeSingle();
+  if (net && !net.active) {
+    return { ok: true, inserted: 0, skippedDeleted: rows.length };
+  }
   let createdAccount = false;
   if (!net) {
     if (!isAdmin) {
@@ -396,7 +424,7 @@ export async function bulkImportSmart(
     const { data: inserted, error } = await supabase
       .from("networks")
       .insert({ name, platform: /\bios\b/i.test(name) ? "iOS" : "Android" })
-      .select("id")
+      .select("id, active")
       .single();
     if (error) return { ok: false, error: error.message };
     net = inserted;
@@ -411,8 +439,11 @@ export async function bulkImportSmart(
   );
   const { data: existingApps } = await supabase
     .from("apps")
-    .select("id, name")
+    .select("id, name, active")
     .eq("network_id", networkId);
+  const deletedKeys = new Set(
+    (existingApps ?? []).filter((a) => !a.active).map((a) => appKey(a.name)),
+  );
   const appIdByName = new Map(
     (existingApps ?? []).map((a) => [appKey(a.name), a.id as string]),
   );
@@ -437,7 +468,10 @@ export async function bulkImportSmart(
     createdApps = insertedApps?.length ?? 0;
   }
 
-  const payload = mergeRows(rows)
+  const merged = mergeRows(rows);
+  const skippedDeleted = merged.filter((r) => deletedKeys.has(appKey(r.app))).length;
+  const payload = merged
+    .filter((r) => !deletedKeys.has(appKey(r.app)))
     .filter((r) => r.date && appIdByName.has(appKey(r.app)))
     .map((r) => ({
       app_id: appIdByName.get(appKey(r.app))!,
@@ -451,6 +485,9 @@ export async function bulkImportSmart(
       source: "manual" as const,
       entered_by: user.id,
     }));
+  if (payload.length === 0 && skippedDeleted > 0) {
+    return { ok: true, inserted: 0, createdApps, createdAccount, skippedDeleted };
+  }
   if (payload.length === 0) {
     return { ok: false, error: "No valid rows (each needs an app name and a date)." };
   }
@@ -463,7 +500,94 @@ export async function bulkImportSmart(
   revalidatePath("/dashboard");
   revalidatePath("/monthly");
   revalidatePath("/admin/networks");
-  return { ok: true, inserted: payload.length, createdApps, createdAccount };
+  return { ok: true, inserted: payload.length, createdApps, createdAccount, skippedDeleted };
+}
+
+/** Everything an uploaded file is compared against before importing. */
+export async function getImportSnapshot(): Promise<
+  ActionResult & { snapshot?: Snapshot }
+> {
+  await requireImport();
+  const [accounts, apps, metrics] = await Promise.all([
+    getNetworks(),
+    getApps(),
+    getMetricsRange("1900-01-01", "2999-12-31"),
+  ]);
+  return {
+    ok: true,
+    snapshot: {
+      accounts: accounts.map((a) => ({ id: a.id, name: a.name, active: a.active })),
+      apps: apps.map((a) => ({
+        id: a.id,
+        network_id: a.network_id,
+        name: a.name,
+        active: a.active,
+      })),
+      rows: metrics.map((m) => [
+        m.id, m.app_id, m.date, m.admob_revenue, m.inapp_revenue,
+        m.campaign_spend, m.installs, m.uninstalls, m.active_users,
+      ]),
+    },
+  };
+}
+
+/** Admin: bring back deleted accounts/apps that a "replace" file contains. */
+export async function restoreForImport(
+  accountIds: string[],
+  appIds: string[],
+): Promise<ActionResult> {
+  await requireRole(["admin"]);
+  const supabase = createClient();
+  for (const [table, ids] of [
+    ["networks", accountIds],
+    ["apps", appIds],
+  ] as const) {
+    if (!ids.length) continue;
+    const { error } = await supabase.from(table).update({ active: true }).in("id", ids);
+    if (error) return { ok: false, error: error.message };
+  }
+  return { ok: true };
+}
+
+/**
+ * Admin: the "delete old" half of a replace import, run only after the new data
+ * has been saved. Permanently deletes the listed records and all 12-hour
+ * reports. User logins and roles are not touched.
+ */
+export async function deleteOldData(old: {
+  rowIds: string[];
+  appIds: string[];
+  accountIds: string[];
+  twelveHour: boolean;
+}): Promise<ActionResult> {
+  await requireRole(["admin"]);
+  const supabase = createClient();
+
+  // Ids travel in the request address, so delete in small batches.
+  for (const [table, ids] of [
+    ["daily_metrics", old.rowIds],
+    ["apps", old.appIds],
+    ["networks", old.accountIds],
+  ] as const) {
+    for (let i = 0; i < ids.length; i += 150) {
+      const { error } = await supabase.from(table).delete().in("id", ids.slice(i, i + 150));
+      if (error) return { ok: false, error: error.message };
+    }
+  }
+  if (old.twelveHour) {
+    const { error } = await supabase
+      .from("twelve_hour_reports")
+      .delete()
+      .not("id", "is", null);
+    if (error) return { ok: false, error: error.message };
+  }
+
+  revalidatePath("/dashboard");
+  revalidatePath("/monthly");
+  revalidatePath("/entry");
+  revalidatePath("/twelve-hour");
+  revalidatePath("/admin/networks");
+  return { ok: true };
 }
 
 function num(v: FormDataEntryValue | null): number {

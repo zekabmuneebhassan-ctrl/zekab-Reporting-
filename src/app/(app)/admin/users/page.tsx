@@ -1,5 +1,5 @@
 import { requireRole } from "@/lib/auth";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { getNetworks } from "@/lib/queries";
 import { PageHeader, EmptyState } from "@/components/ui";
 import { UserRow } from "./user-row";
@@ -18,10 +18,16 @@ interface AdminUser {
 export default async function UsersPage() {
   const me = await requireRole(["admin"]);
   const supabase = createClient();
-  const [{ data }, networks] = await Promise.all([
+  const [{ data }, networks, auth] = await Promise.all([
     supabase.rpc("admin_list_users"),
     getNetworks(),
+    createServiceClient().auth.admin.listUsers({ perPage: 1000 }),
   ]);
+  const canImport = new Set(
+    (auth.data?.users ?? [])
+      .filter((u) => u.app_metadata?.can_import === true)
+      .map((u) => u.id),
+  );
   const users = (data as AdminUser[]) ?? [];
 
   return (
@@ -44,6 +50,7 @@ export default async function UsersPage() {
                 <th className="th">Email</th>
                 <th className="th">Role</th>
                 <th className="th">Account scope (editors)</th>
+                <th className="th">File import</th>
                 <th className="th">Last sign-in</th>
                 <th className="th"></th>
               </tr>
@@ -53,6 +60,7 @@ export default async function UsersPage() {
                 <UserRow
                   key={u.user_id}
                   user={u}
+                  importOpen={canImport.has(u.user_id)}
                   networks={networks.map((n) => ({ id: n.id, name: n.name }))}
                   isSelf={u.user_id === me.id}
                 />

@@ -5,6 +5,8 @@ import { PageHeader } from "@/components/ui";
 import { Exporter } from "./exporter";
 
 export const dynamic = "force-dynamic";
+// Reading and writing thousands of rows can take longer than the default limit.
+export const maxDuration = 60;
 
 function monthStart(d: string): string {
   return d.slice(0, 8) + "01";

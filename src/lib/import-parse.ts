@@ -13,9 +13,10 @@ export type Field =
 export interface ImportRow {
   app: string;
   date: string;
-  admob_revenue: number;
-  inapp_revenue: number;
-  campaign_spend: number;
+  // Undefined means the file has no such column, so existing values are kept.
+  admob_revenue?: number;
+  inapp_revenue?: number;
+  campaign_spend?: number;
   installs?: number;
   uninstalls?: number;
   active_users?: number;
@@ -32,10 +33,13 @@ export interface SheetImport {
 // yes, that's a typo in the source data we mirror on purpose).
 export const FIELD_SYNONYMS: Record<string, Field | "ignore"> = {
   admob_revenue: "admob_revenue",
+  "admob revenue": "admob_revenue",
   revenue: "admob_revenue",
   inapp_revenue: "inapp_revenue",
+  "in-app revenue": "inapp_revenue",
   inapp: "inapp_revenue",
   campaign_spend: "campaign_spend",
+  "campaign spend": "campaign_spend",
   campaign: "campaign_spend",
   installs: "installs",
   install: "installs",
@@ -102,6 +106,9 @@ export function appKey(name: string): string {
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
+const MONEY = ["admob_revenue", "inapp_revenue", "campaign_spend"] as const;
+const COUNTS = ["installs", "uninstalls", "active_users"] as const;
+const isMoney = (f: Field) => (MONEY as readonly string[]).includes(f);
 
 /** Adds together rows for the same app and date; the database allows only one. */
 export function mergeRows(rows: ImportRow[]): ImportRow[] {
@@ -113,11 +120,8 @@ export function mergeRows(rows: ImportRow[]): ImportRow[] {
       merged.set(key, { ...r });
       continue;
     }
-    m.admob_revenue = round2(m.admob_revenue + r.admob_revenue);
-    m.inapp_revenue = round2(m.inapp_revenue + r.inapp_revenue);
-    m.campaign_spend = round2(m.campaign_spend + r.campaign_spend);
-    for (const f of ["installs", "uninstalls", "active_users"] as const) {
-      if (r[f] !== undefined) m[f] = (m[f] ?? 0) + r[f]!;
+    for (const f of [...MONEY, ...COUNTS]) {
+      if (r[f] !== undefined) m[f] = round2((m[f] ?? 0) + r[f]!);
     }
   }
   return Array.from(merged.values());
@@ -133,6 +137,114 @@ function plain(v: CellValue): string | number | Date | undefined {
     if ("result" in v) return plain(v.result as CellValue);
   }
   return undefined;
+}
+
+/** One file row. "skipped" = it has data but no usable app name or date. */
+function toRow(
+  appName: string,
+  date: string | null,
+  cells: [Field, string | number | Date | undefined][],
+): ImportRow | "skipped" | null {
+  const app = appName.replace(/\s+/g, " ").trim();
+  const values: Partial<Record<Field, number>> = {};
+  let hasData = false;
+  for (const [field, v] of cells) {
+    const num = typeof v === "number" ? v : typeof v === "string" ? cleanNumber(v) : undefined;
+    if (num !== undefined) {
+      values[field] = isMoney(field) ? round2(num) : Math.round(num);
+      hasData ||= num !== 0;
+    } else if (isMoney(field)) {
+      values[field] = 0;
+    }
+  }
+  if (!app || !date) return app || hasData ? "skipped" : null;
+  return { ...values, app, date };
+}
+
+/** Splits CSV (or tab-separated text pasted from a spreadsheet) into cells. */
+function splitRows(text: string): string[][] {
+  const body = text.replace(/^\uFEFF/, "");
+  const sep = body.split("\n", 1)[0].includes("\t") ? "\t" : ",";
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cur = "";
+  let quoted = false;
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i];
+    if (quoted) {
+      if (ch !== '"') cur += ch;
+      else if (body[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else quoted = false;
+    } else if (ch === '"' && cur === "") quoted = true;
+    else if (ch === sep) {
+      row.push(cur);
+      cur = "";
+    } else if (ch === "\n") {
+      row.push(cur);
+      rows.push(row);
+      row = [];
+      cur = "";
+    } else if (ch !== "\r") cur += ch;
+  }
+  if (cur !== "" || row.length) rows.push([...row, cur]);
+  return rows.filter((r) => r.some((c) => c.trim()));
+}
+
+export interface CsvResult {
+  sheets: SheetImport[];
+  /** True when the file does not say which account its rows belong to. */
+  needsAccount: boolean;
+  suggestedAccount: string;
+  error?: string;
+}
+
+/**
+ * Reads the dashboard's own CSV export, the "app,date,..." format, or one
+ * account tab saved as CSV (Date, app name, metric columns).
+ */
+export function parseCsv(text: string): CsvResult {
+  const [head, ...lines] = splitRows(text);
+  const header = (head ?? []).map((h) => h.trim().toLowerCase());
+  const appCol = header.includes("app") ? header.indexOf("app") : 1;
+  const dateCol = header.indexOf("date");
+  const accountCol = header.indexOf("account");
+  const columns: [number, Field][] = [];
+  header.forEach((h, i) => {
+    const f = FIELD_SYNONYMS[h];
+    if (f && f !== "ignore" && i !== appCol && i !== dateCol) columns.push([i, f]);
+  });
+
+  const needsAccount = accountCol === -1;
+  const suggestedAccount =
+    needsAccount && !header.includes("app") ? (head?.[1] ?? "").trim() : "";
+  if (dateCol === -1 || columns.length === 0) {
+    return {
+      sheets: [],
+      needsAccount,
+      suggestedAccount,
+      error: "The first line needs headings: Date, the app name column, and at least one value column such as Revenue.",
+    };
+  }
+
+  const groups = new Map<string, SheetImport>();
+  for (const cells of lines) {
+    const account = needsAccount ? "" : (cells[accountCol] ?? "").trim();
+    const item = toRow(
+      cells[appCol] ?? "",
+      parseFlexibleDate(cells[dateCol] ?? ""),
+      columns.map(([i, field]) => [field, cells[i] ?? ""]),
+    );
+    if (!item) continue;
+    let group = groups.get(appKey(account));
+    if (!group) groups.set(appKey(account), (group = { account, rows: [], skipped: 0 }));
+    // A row that names no account cannot be filed anywhere.
+    if (item === "skipped" || (!needsAccount && !account)) group.skipped++;
+    else group.rows.push(item);
+  }
+  const sheets = Array.from(groups.values()).map((g) => ({ ...g, rows: mergeRows(g.rows) }));
+  return { sheets, needsAccount, suggestedAccount };
 }
 
 /**
@@ -167,38 +279,18 @@ export function parseWorkbook(wb: Workbook): {
     let skipped = 0;
     ws.eachRow((row, n) => {
       if (n === 1) return;
-      const app = String(plain(row.getCell(2).value) ?? "").replace(/\s+/g, " ").trim();
-      const values: Partial<Record<Field, number>> = {};
-      for (const [col, field] of columns) {
-        const v = plain(row.getCell(col).value);
-        const num = typeof v === "number" ? v : typeof v === "string" ? cleanNumber(v) : undefined;
-        if (num === undefined) continue;
-        const isMoney =
-          field === "admob_revenue" || field === "inapp_revenue" || field === "campaign_spend";
-        values[field] = isMoney ? round2(num) : Math.round(num);
-      }
-
       const rawDate = plain(row.getCell(1).value);
-      const date =
+      const item = toRow(
+        String(plain(row.getCell(2).value) ?? ""),
         rawDate instanceof Date
           ? rawDate.toISOString().slice(0, 10)
           : typeof rawDate === "string"
             ? parseFlexibleDate(rawDate)
-            : null;
-
-      if (!app || !date) {
-        // Count real data we had to leave out, not blank or formula-only rows.
-        if (app || Object.values(values).some((x) => x)) skipped++;
-        return;
-      }
-      rows.push({
-        admob_revenue: 0,
-        inapp_revenue: 0,
-        campaign_spend: 0,
-        ...values,
-        app,
-        date,
-      });
+            : null,
+        columns.map(([col, field]) => [field, plain(row.getCell(col).value)]),
+      );
+      if (item === "skipped") skipped++;
+      else if (item) rows.push(item);
     });
 
     if (rows.length === 0 && skipped === 0) ignored.push(name);

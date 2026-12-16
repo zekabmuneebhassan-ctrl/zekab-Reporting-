@@ -53,20 +53,27 @@ export async function getMetricsRange(
   to: string,
 ): Promise<MetricJoinRow[]> {
   const supabase = createClient();
-  const all: any[] = [];
-  // Supabase returns at most 1000 rows per request, so read page by page.
-  for (;;) {
-    const { data, count, error } = await supabase
+  const page = (start: number, end: number) =>
+    supabase
       .from("daily_metrics")
       .select(SELECT, { count: "exact" })
       .gte("date", from)
       .lte("date", to)
       .order("date", { ascending: true })
       .order("id", { ascending: true })
-      .range(all.length, all.length + 999);
-    if (error) throw error;
-    all.push(...(data ?? []));
-    if (!data?.length || all.length >= (count ?? 0)) break;
+      .range(start, end);
+
+  // Supabase returns at most 1000 rows per request. The first page says how
+  // many rows there are; the remaining pages are then fetched together.
+  const first = await page(0, 999);
+  if (first.error) throw first.error;
+  const all: any[] = [...(first.data ?? [])];
+  const size = all.length;
+  const starts: number[] = [];
+  for (let at = size; size && at < (first.count ?? 0); at += size) starts.push(at);
+  for (const res of await Promise.all(starts.map((at) => page(at, at + size - 1)))) {
+    if (res.error) throw res.error;
+    all.push(...(res.data ?? []));
   }
   return flatten(all);
 }

@@ -36,6 +36,7 @@ export default async function TwelveHourPage({
   const yMap = new Map(yesterday.map((r) => [r.app_id, r]));
   const networkName = new Map(networks.map((n) => [n.id, n.name]));
   const appById = new Map(apps.map((a) => [a.id, a]));
+  const liveAccounts = new Set(networks.filter((n) => n.active).map((n) => n.id));
 
   const appIds = new Set<string>([
     ...today.map((r) => r.app_id),
@@ -76,11 +77,13 @@ export default async function TwelveHourPage({
         <TwelveHourForm
           date={date}
           slot={slot}
-          apps={apps.map((a) => ({
-            id: a.id,
-            name: a.name,
-            network: networkName.get(a.network_id) ?? "",
-          }))}
+          apps={apps
+            .filter((a) => a.active && liveAccounts.has(a.network_id))
+            .map((a) => ({
+              id: a.id,
+              name: a.name,
+              network: networkName.get(a.network_id) ?? "",
+            }))}
         />
       )}
 

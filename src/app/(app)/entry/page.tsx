@@ -24,8 +24,12 @@ export default async function EntryPage({
   const networkName = new Map(networks.map((n) => [n.id, n.name]));
   const byApp = new Map(existing.map((m) => [m.app_id, m]));
 
+  const liveAccounts = new Set(networks.filter((n) => n.active).map((n) => n.id));
+
+  // Deleted apps drop out from now on, but dates that already have their data
+  // still show it, so old entries stay visible and editable.
   const rows: EntryRow[] = apps
-    .filter((a) => a.active)
+    .filter((a) => (a.active && liveAccounts.has(a.network_id)) || byApp.has(a.id))
     .map((a) => {
       const m = byApp.get(a.id);
       return {

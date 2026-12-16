@@ -53,7 +53,15 @@ const SECTIONS: Section[] = [
   },
 ];
 
-export function Nav({ role, email }: { role: UserRole; email: string | null }) {
+export function Nav({
+  role,
+  email,
+  canImport,
+}: {
+  role: UserRole;
+  email: string | null;
+  canImport: boolean;
+}) {
   const pathname = usePathname();
 
   return (
@@ -72,7 +80,9 @@ export function Nav({ role, email }: { role: UserRole; email: string | null }) {
 
       <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-2">
         {SECTIONS.map((section) => {
-          const items = section.items.filter((i) => i.roles.includes(role));
+          const items = section.items.filter(
+            (i) => i.roles.includes(role) && (i.href !== "/import" || canImport),
+          );
           if (items.length === 0) return null;
           return (
             <div key={section.title}>

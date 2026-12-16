@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { saveNetwork, saveApp } from "@/lib/actions";
+import { saveNetwork, saveApp, setDeleted } from "@/lib/actions";
 import type { Network } from "@/lib/types";
 
 interface AppLite {
@@ -22,6 +22,15 @@ export function NetworkManager({
 }) {
   const router = useRouter();
   const [msg, setMsg] = useState<string | null>(null);
+  const [selected, setSelected] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const liveAccounts = networks.filter((n) => n.active);
+  const deletedAccounts = networks.filter((n) => !n.active);
+  const account = liveAccounts.find((n) => n.id === selected);
+  const accountApps = apps.filter((a) => a.network_id === account?.id);
+  const liveApps = accountApps.filter((a) => a.active);
+  const deletedApps = accountApps.filter((a) => !a.active);
 
   async function submit(
     fn: (fd: FormData) => Promise<{ ok: boolean; error?: string }>,
@@ -35,6 +44,33 @@ export function NetworkManager({
       formEl.reset();
       router.refresh();
     }
+  }
+
+  async function toggle(
+    kind: "account" | "app",
+    id: string,
+    name: string,
+    deleted: boolean,
+  ) {
+    const what = kind === "account" ? "account" : "app";
+    if (
+      deleted &&
+      !confirm(
+        `Delete ${what} "${name}"?\n\nIt will no longer be used for new data. All old data stays in the reports, and you can restore it later.`,
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    const res = await setDeleted(kind, id, deleted);
+    setBusy(false);
+    if (!res.ok) {
+      setMsg(res.error ?? "Error");
+      return;
+    }
+    setMsg(`${deleted ? "Deleted" : "Restored"} ${what} "${name}".`);
+    if (kind === "account" && deleted) setSelected("");
+    router.refresh();
   }
 
   return (
@@ -73,7 +109,7 @@ export function NetworkManager({
             <label className="label">Account</label>
             <select name="network_id" required className="input w-48">
               <option value="">Select…</option>
-              {networks.map((n) => (
+              {liveAccounts.map((n) => (
                 <option key={n.id} value={n.id}>
                   {n.name}
                 </option>
@@ -95,53 +131,109 @@ export function NetworkManager({
 
       {msg && <p className="text-sm text-gray-600">{msg}</p>}
 
-      {/* List */}
-      <div className="space-y-4">
-        {networks.map((n) => {
-          const netApps = apps.filter((a) => a.network_id === n.id);
-          return (
-            <div key={n.id} className="card overflow-hidden">
-              <div className="flex items-center justify-between border-b border-gray-100 px-4 py-3">
-                <div className="font-medium text-gray-800">
-                  {n.name}
-                  <span className="ml-2 text-xs text-gray-400">
-                    {n.platform} · {netApps.length} apps
-                  </span>
-                  {!n.active && (
-                    <span className="ml-2 rounded bg-gray-100 px-1 text-xs text-gray-500">
-                      inactive
-                    </span>
-                  )}
-                </div>
-              </div>
-              <table className="min-w-full">
-                <tbody>
-                  {netApps.map((a) => (
-                    <tr key={a.id} className="border-b border-gray-50">
-                      <td className="td">{a.name}</td>
-                      <td className="td text-gray-400">{a.package_name ?? "—"}</td>
-                      <td className="td text-right">
-                        {a.active ? (
-                          <span className="text-xs text-pos">active</span>
-                        ) : (
-                          <span className="text-xs text-gray-400">inactive</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                  {netApps.length === 0 && (
-                    <tr>
-                      <td className="td text-sm text-gray-400" colSpan={3}>
-                        No apps yet.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
+      {/* Delete: pick an account, then act on it or on one of its apps */}
+      <div className="card overflow-hidden">
+        <div className="border-b border-gray-100 p-4">
+          <h2 className="mb-1 text-sm font-semibold text-gray-700">
+            Delete an app or account
+          </h2>
+          <p className="mb-3 text-xs text-gray-500">
+            Deleting only affects new data from now on. Old data stays in all
+            reports.
+          </p>
+          <div className="flex flex-wrap items-end gap-3">
+            <div>
+              <label className="label">Account</label>
+              <select
+                className="input w-64"
+                value={account ? selected : ""}
+                onChange={(e) => {
+                  setSelected(e.target.value);
+                  setMsg(null);
+                }}
+              >
+                <option value="">Select an account…</option>
+                {liveAccounts.map((n) => (
+                  <option key={n.id} value={n.id}>
+                    {n.name}
+                  </option>
+                ))}
+              </select>
             </div>
-          );
-        })}
+            {account && (
+              <button
+                className="btn-ghost text-neg"
+                disabled={busy}
+                onClick={() => toggle("account", account.id, account.name, true)}
+              >
+                Delete account “{account.name}”
+              </button>
+            )}
+          </div>
+        </div>
+
+        {account && (
+          <table className="min-w-full">
+            <tbody>
+              {liveApps.map((a) => (
+                <tr key={a.id} className="border-b border-gray-50">
+                  <td className="td">{a.name}</td>
+                  <td className="td text-right">
+                    <button
+                      className="text-sm font-medium text-neg hover:underline disabled:opacity-50"
+                      disabled={busy}
+                      onClick={() => toggle("app", a.id, a.name, true)}
+                    >
+                      Delete
+                    </button>
+                  </td>
+                </tr>
+              ))}
+              {liveApps.length === 0 && (
+                <tr>
+                  <td className="td text-sm text-gray-400" colSpan={2}>
+                    No apps in this account.
+                  </td>
+                </tr>
+              )}
+              {deletedApps.map((a) => (
+                <tr key={a.id} className="border-b border-gray-50 bg-gray-50">
+                  <td className="td text-gray-400">{a.name} (deleted)</td>
+                  <td className="td text-right">
+                    <button
+                      className="text-sm font-medium text-brand-600 hover:underline disabled:opacity-50"
+                      disabled={busy}
+                      onClick={() => toggle("app", a.id, a.name, false)}
+                    >
+                      Restore
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
+
+      {deletedAccounts.length > 0 && (
+        <div className="card p-4">
+          <h2 className="mb-3 text-sm font-semibold text-gray-700">Deleted accounts</h2>
+          <ul className="space-y-2">
+            {deletedAccounts.map((n) => (
+              <li key={n.id} className="flex items-center justify-between text-sm">
+                <span className="text-gray-500">{n.name}</span>
+                <button
+                  className="font-medium text-brand-600 hover:underline disabled:opacity-50"
+                  disabled={busy}
+                  onClick={() => toggle("account", n.id, n.name, false)}
+                >
+                  Restore
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }

@@ -13,7 +13,7 @@ export default async function NetworksPage() {
     <div>
       <PageHeader
         title="Accounts & apps"
-        subtitle="Add accounts and apps without touching code — a new account needs zero schema changes."
+        subtitle="Add or delete accounts and apps."
       />
       <NetworkManager
         networks={networks}
