@@ -2,6 +2,7 @@ import { requireRole } from "@/lib/auth";
 import { getApps, getNetworks } from "@/lib/queries";
 import { PageHeader } from "@/components/ui";
 import { CsvImporter } from "./importer";
+import { WorkbookImporter } from "./workbook-importer";
 
 export const dynamic = "force-dynamic";
 
@@ -14,8 +15,9 @@ export default async function ImportPage() {
     <div>
       <PageHeader
         title="Bulk import"
-        subtitle="Paste or upload a CSV to backfill daily metrics"
+        subtitle="Upload an Excel workbook, or paste a CSV, to add daily metrics"
       />
+      <WorkbookImporter />
       <CsvImporter
         apps={apps.map((a) => ({
           id: a.id,

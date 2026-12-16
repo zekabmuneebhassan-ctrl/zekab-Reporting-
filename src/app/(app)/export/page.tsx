@@ -23,7 +23,7 @@ export default async function ExportPage() {
     <div>
       <PageHeader
         title="Export report"
-        subtitle="Download daily metrics for any date range as a CSV file."
+        subtitle="Download daily metrics for any date range as an Excel or CSV file."
       />
       <Exporter
         networks={networks.map((n) => ({ id: n.id, name: n.name }))}

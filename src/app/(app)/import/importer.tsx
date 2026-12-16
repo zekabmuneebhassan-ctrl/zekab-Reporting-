@@ -3,6 +3,12 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { bulkImportSmart } from "@/lib/actions";
+import {
+  FIELD_SYNONYMS,
+  cleanNumber,
+  parseFlexibleDate,
+  type Field,
+} from "@/lib/import-parse";
 
 interface AppOpt {
   id: string;
@@ -24,83 +30,6 @@ interface ParsedRow {
 
 const STRICT_HEADERS =
   "app,date,admob_revenue,inapp_revenue,campaign_spend,installs,uninstalls,active_users";
-
-type Field =
-  | "admob_revenue"
-  | "inapp_revenue"
-  | "campaign_spend"
-  | "installs"
-  | "uninstalls"
-  | "active_users";
-
-// Recognizes both the strict column names above AND the loose names used in
-// the original per-account worksheets (e.g. "Revenue", "Install", "Unistall" —
-// yes, that's a typo in the source data we mirror on purpose).
-const FIELD_SYNONYMS: Record<string, Field | "ignore"> = {
-  admob_revenue: "admob_revenue",
-  revenue: "admob_revenue",
-  inapp_revenue: "inapp_revenue",
-  inapp: "inapp_revenue",
-  campaign_spend: "campaign_spend",
-  campaign: "campaign_spend",
-  installs: "installs",
-  install: "installs",
-  uninstalls: "uninstalls",
-  uninstall: "uninstalls",
-  unistall: "uninstalls",
-  active_users: "active_users",
-  "active users": "active_users",
-  "gain/loss": "ignore",
-  gain_loss: "ignore",
-  net: "ignore",
-};
-
-const MONTHS: Record<string, number> = {
-  jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5,
-  jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11,
-};
-
-function toIso(y: number, monthZeroBased: number, d: number): string | null {
-  if (monthZeroBased < 0 || monthZeroBased > 11 || d < 1 || d > 31) return null;
-  const mm = String(monthZeroBased + 1).padStart(2, "0");
-  const dd = String(d).padStart(2, "0");
-  return `${y}-${mm}-${dd}`;
-}
-
-/** Accepts ISO, "1-Feb-26" / "15-Feb-2026", and "M/D/YYYY" — the formats
- * that actually show up when people paste out of a spreadsheet. */
-function parseFlexibleDate(raw: string): string | null {
-  const s = raw.trim();
-  if (!s) return null;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-
-  let m = s.match(/^(\d{1,2})-([A-Za-z]{3,})-(\d{2,4})$/);
-  if (m) {
-    const day = Number(m[1]);
-    const mon = MONTHS[m[2].slice(0, 3).toLowerCase()];
-    if (mon === undefined) return null;
-    const year = Number(m[3]) < 100 ? Number(m[3]) + 2000 : Number(m[3]);
-    return toIso(year, mon, day);
-  }
-
-  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
-  if (m) {
-    const year = Number(m[3]) < 100 ? Number(m[3]) + 2000 : Number(m[3]);
-    return toIso(year, Number(m[1]) - 1, Number(m[2]));
-  }
-
-  const d = new Date(s);
-  if (!isNaN(d.getTime())) return toIso(d.getFullYear(), d.getMonth(), d.getDate());
-  return null;
-}
-
-function cleanNumber(raw?: string): number | undefined {
-  if (raw === undefined) return undefined;
-  const s = raw.replace(/[$,\s]/g, "");
-  if (s === "") return undefined;
-  const n = Number(s);
-  return Number.isFinite(n) ? n : undefined;
-}
 
 function splitCsvLine(line: string): string[] {
   const result: string[] = [];

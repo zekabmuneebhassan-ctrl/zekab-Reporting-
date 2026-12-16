@@ -5,6 +5,8 @@ import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { requireRole, requireUser } from "@/lib/auth";
 import { getMetricsRange } from "@/lib/queries";
 import { toCsv } from "@/lib/csv";
+import { buildWorkbook } from "@/lib/workbook";
+import { appKey, mergeRows } from "@/lib/import-parse";
 
 export interface ActionResult {
   ok: boolean;
@@ -249,12 +251,8 @@ export async function exportMetricsCsv(
 ): Promise<ActionResult & { csv?: string; filename?: string; rows?: number }> {
   await requireUser();
 
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
-    return { ok: false, error: "Enter valid start and end dates." };
-  }
-  if (from > to) {
-    return { ok: false, error: "Start date must be on or before the end date." };
-  }
+  const invalid = checkDateRange(from, to);
+  if (invalid) return { ok: false, error: invalid };
 
   let rows = await getMetricsRange(from, to);
   if (networkId) rows = rows.filter((r) => r.network_id === networkId);
@@ -262,6 +260,34 @@ export async function exportMetricsCsv(
   const csv = toCsv(EXPORT_COLUMNS, rows);
   const filename = `metrics_${from}_to_${to}.csv`;
   return { ok: true, csv, filename, rows: rows.length };
+}
+
+/** Same data as the CSV, as an Excel workbook (base64 encoded). */
+export async function exportWorkbook(
+  from: string,
+  to: string,
+  networkId?: string,
+): Promise<ActionResult & { file?: string; filename?: string; rows?: number }> {
+  await requireUser();
+
+  const invalid = checkDateRange(from, to);
+  if (invalid) return { ok: false, error: invalid };
+
+  let rows = await getMetricsRange(from, to);
+  if (networkId) rows = rows.filter((r) => r.network_id === networkId);
+  if (rows.length === 0) return { ok: true, rows: 0 };
+
+  const file = (await buildWorkbook(rows, from, to)).toString("base64");
+  const filename = `Summary_${from}_to_${to}.xlsx`;
+  return { ok: true, file, filename, rows: rows.length };
+}
+
+function checkDateRange(from: string, to: string): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
+    return "Enter valid start and end dates.";
+  }
+  if (from > to) return "Start date must be on or before the end date.";
+  return null;
 }
 
 /**
@@ -369,7 +395,7 @@ export async function bulkImportSmart(
     }
     const { data: inserted, error } = await supabase
       .from("networks")
-      .insert({ name, platform: "Android" })
+      .insert({ name, platform: /\bios\b/i.test(name) ? "iOS" : "Android" })
       .select("id")
       .single();
     if (error) return { ok: false, error: error.message };
@@ -379,16 +405,18 @@ export async function bulkImportSmart(
   const networkId = net!.id;
 
   const uniqueAppNames = Array.from(
-    new Set(rows.map((r) => r.app.trim()).filter(Boolean)),
+    new Map(
+      rows.map((r) => [appKey(r.app), r.app.trim()] as const).filter(([k]) => k),
+    ).values(),
   );
   const { data: existingApps } = await supabase
     .from("apps")
     .select("id, name")
     .eq("network_id", networkId);
   const appIdByName = new Map(
-    (existingApps ?? []).map((a) => [a.name.trim().toLowerCase(), a.id as string]),
+    (existingApps ?? []).map((a) => [appKey(a.name), a.id as string]),
   );
-  const missing = uniqueAppNames.filter((n) => !appIdByName.has(n.toLowerCase()));
+  const missing = uniqueAppNames.filter((n) => !appIdByName.has(appKey(n)));
 
   let createdApps = 0;
   if (missing.length > 0) {
@@ -404,15 +432,15 @@ export async function bulkImportSmart(
       .select("id, name");
     if (error) return { ok: false, error: error.message };
     for (const a of insertedApps ?? []) {
-      appIdByName.set(a.name.trim().toLowerCase(), a.id);
+      appIdByName.set(appKey(a.name), a.id);
     }
     createdApps = insertedApps?.length ?? 0;
   }
 
-  const payload = rows
-    .filter((r) => r.date && appIdByName.has(r.app.trim().toLowerCase()))
+  const payload = mergeRows(rows)
+    .filter((r) => r.date && appIdByName.has(appKey(r.app)))
     .map((r) => ({
-      app_id: appIdByName.get(r.app.trim().toLowerCase())!,
+      app_id: appIdByName.get(appKey(r.app))!,
       date: r.date,
       admob_revenue: r.admob_revenue ?? 0,
       inapp_revenue: r.inapp_revenue ?? 0,

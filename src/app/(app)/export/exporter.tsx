@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { exportMetricsCsv } from "@/lib/actions";
+import { exportMetricsCsv, exportWorkbook } from "@/lib/actions";
 
 interface Props {
   networks: { id: string; name: string }[];
@@ -17,32 +17,56 @@ export function Exporter({ networks, defaultFrom, defaultTo }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{ rows: number } | null>(null);
 
-  async function download() {
+  async function download(format: "excel" | "csv") {
     setBusy(true);
     setError(null);
     setResult(null);
-    const res = await exportMetricsCsv(from, to, networkId || undefined);
+    const account = networkId || undefined;
+    let blob: Blob | null = null;
+    let filename = "";
+    let rows = 0;
+    let failure: string | undefined;
+
+    if (format === "excel") {
+      const res = await exportWorkbook(from, to, account);
+      failure = res.error;
+      rows = res.rows ?? 0;
+      if (res.ok && res.file && res.filename) {
+        const bytes = Uint8Array.from(atob(res.file), (c) => c.charCodeAt(0));
+        blob = new Blob([bytes], {
+          type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        });
+        filename = res.filename;
+      }
+    } else {
+      const res = await exportMetricsCsv(from, to, account);
+      failure = res.error;
+      rows = res.rows ?? 0;
+      if (res.ok && res.csv && res.filename) {
+        blob = new Blob([res.csv], { type: "text/csv;charset=utf-8;" });
+        filename = res.filename;
+      }
+    }
     setBusy(false);
 
-    if (!res.ok || !res.csv || !res.filename) {
-      setError(res.error ?? "Could not export.");
-      return;
-    }
-    if (res.rows === 0) {
+    if (!failure && rows === 0) {
       setError("No data in that range — nothing to export.");
       return;
     }
+    if (!blob) {
+      setError(failure ?? "Could not export.");
+      return;
+    }
 
-    const blob = new Blob([res.csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = res.filename;
+    a.download = filename;
     document.body.appendChild(a);
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
-    setResult({ rows: res.rows ?? 0 });
+    setResult({ rows });
   }
 
   return (
@@ -105,13 +129,22 @@ export function Exporter({ networks, defaultFrom, defaultTo }: Props) {
         </p>
       )}
 
-      <button
-        className="btn-primary mt-4"
-        onClick={download}
-        disabled={busy || !from || !to}
-      >
-        {busy ? "Preparing…" : "Download CSV"}
-      </button>
+      <div className="mt-4 flex gap-2">
+        <button
+          className="btn-primary"
+          onClick={() => download("excel")}
+          disabled={busy || !from || !to}
+        >
+          {busy ? "Preparing…" : "Download Excel"}
+        </button>
+        <button
+          className="btn-ghost"
+          onClick={() => download("csv")}
+          disabled={busy || !from || !to}
+        >
+          Download CSV
+        </button>
+      </div>
     </div>
   );
 }
