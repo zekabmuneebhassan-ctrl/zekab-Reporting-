@@ -1,6 +1,7 @@
 import { requireUser } from "@/lib/auth";
 import { Nav } from "@/components/nav";
 import { getBranding } from "@/lib/branding";
+import { UnsavedGuard } from "@/components/unsaved-guard";
 
 export default async function AppLayout({
   children,
@@ -23,6 +24,7 @@ export default async function AppLayout({
       <main className="flex-1 overflow-x-hidden">
         <div className="mx-auto max-w-7xl p-6 lg:p-8">{children}</div>
       </main>
+      <UnsavedGuard />
     </div>
   );
 }

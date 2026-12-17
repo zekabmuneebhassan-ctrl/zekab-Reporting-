@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
+import { leaveSafely } from "@/lib/unsaved";
 
 /** Navigates to ?date=YYYY-MM-DD on the current route. */
 export function DatePicker({ value, max }: { value: string; max?: string }) {
@@ -17,7 +18,7 @@ export function DatePicker({ value, max }: { value: string; max?: string }) {
       onChange={(e) => {
         const next = new URLSearchParams(params);
         next.set("date", e.target.value);
-        router.push(`${pathname}?${next.toString()}`);
+        leaveSafely(() => router.push(`${pathname}?${next.toString()}`));
       }}
     />
   );

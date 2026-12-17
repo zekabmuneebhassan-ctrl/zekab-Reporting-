@@ -3,7 +3,8 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { saveAppOrder, saveDailyMetric } from "@/lib/actions";
-import { money } from "@/lib/format";
+import { money, fmtDate } from "@/lib/format";
+import { setUnsaved, type UnsavedItem } from "@/lib/unsaved";
 
 export interface EntryRow {
   app_id: string;
@@ -38,6 +39,15 @@ const FIELDS: (keyof Vals)[] = [
   "uninstalls",
   "active_users",
 ];
+
+const COLUMN_NAMES: Record<keyof Vals, string> = {
+  admob_revenue: "AdMob",
+  inapp_revenue: "In-app",
+  campaign_spend: "Spend",
+  installs: "Installs",
+  uninstalls: "Uninstalls",
+  active_users: "Active",
+};
 
 function valsOf(r: EntryRow): Vals {
   return {
@@ -152,7 +162,7 @@ export function EntryGrid({ date, rows }: { date: string; rows: EntryRow[] }) {
     setOrderBefore(null);
   }
 
-  async function saveOrder() {
+  async function saveOrder(): Promise<boolean> {
     setSavingOrder(true);
     const changes = Object.fromEntries(
       [...moved].map((id) => [
@@ -168,6 +178,7 @@ export function EntryGrid({ date, rows }: { date: string; rows: EntryRow[] }) {
     } else {
       setOrderNote({ ok: false, text: ("error" in res && res.error) || "Could not save." });
     }
+    return res.ok;
   }
 
   const dirtyIdx = useMemo(
@@ -183,8 +194,8 @@ export function EntryGrid({ date, rows }: { date: string; rows: EntryRow[] }) {
     setFlash(null);
   }
 
-  async function saveAll() {
-    if (dirtyIdx.length === 0) return;
+  async function saveAll(): Promise<boolean> {
+    if (dirtyIdx.length === 0) return true;
     setSaving(true);
     setProgress({ done: 0, total: dirtyIdx.length });
     const savedIds: string[] = [];
@@ -224,7 +235,54 @@ export function EntryGrid({ date, rows }: { date: string; rows: EntryRow[] }) {
         : `Saved ${savedIds.length}, ${failed} failed — check highlighted rows.`,
     );
     router.refresh();
+    return failed === 0;
   }
+
+  // Tell the sign-out / leave notice what is unsaved and where.
+  const actions = useRef({ saveAll, saveOrder });
+  actions.current = { saveAll, saveOrder };
+
+  useEffect(() => {
+    const items: UnsavedItem[] = dirtyIdx.map((i) => {
+      const r = state[i];
+      const old = baseline[r.app_id];
+      const changed = FIELDS.filter((f) => (r[f] ?? null) !== (old[f] ?? null));
+      return {
+        key: r.app_id,
+        account: r.network_name,
+        app: r.app_name,
+        text: changed
+          .map((f) => `${COLUMN_NAMES[f]}: ${old[f] ?? "empty"} → ${r[f] ?? "empty"}`)
+          .join(", "),
+        find: `tr[data-app="${r.app_id}"] input[data-field="${changed[0]}"]`,
+      };
+    });
+    const orderChanged = orderBefore !== null && moved.size > 0;
+    if (orderChanged) {
+      for (const id of moved) {
+        items.push({
+          key: `order-${id}`,
+          account: state.find((r) => r.network_id === id)?.network_name ?? "",
+          text: "New order of apps (not saved)",
+        });
+      }
+    }
+    setUnsaved(
+      items.length === 0
+        ? null
+        : {
+            title: `Data entry, ${fmtDate(date)}`,
+            items,
+            save: async () => {
+              const figures = await actions.current.saveAll();
+              const order = orderChanged ? await actions.current.saveOrder() : true;
+              return figures && order;
+            },
+          },
+    );
+  }, [state, baseline, dirtyIdx, orderBefore, moved, date]);
+
+  useEffect(() => () => setUnsaved(null), []);
 
   function discard() {
     setState((s) => s.map((r) => ({ ...r, ...baseline[r.app_id] })));
