@@ -3,6 +3,9 @@ import {
   getMetricsForDate,
   getMetricsRange,
   getLatestDate,
+  getEarliestDate,
+  getNetworks,
+  getApps,
   getUserEmailMap,
 } from "@/lib/queries";
 import { sum, byNetwork, byApp, byDate } from "@/lib/aggregate";
@@ -11,6 +14,8 @@ import { pctChange } from "@/lib/format";
 import { PageHeader, StatCard, MoneyCell, EmptyState } from "@/components/ui";
 import { TrendChart, NetworkBarChart } from "@/components/charts";
 import { DatePicker } from "@/components/date-picker";
+import { DashboardFilter } from "@/components/dashboard-filter";
+import { FilteredDashboard } from "./filtered";
 
 export const dynamic = "force-dynamic";
 
@@ -32,11 +37,64 @@ function prevDay(d: string): string {
 export default async function DashboardPage({
   searchParams,
 }: {
-  searchParams: Promise<{ date?: string }>;
+  searchParams: Promise<{
+    date?: string;
+    from?: string;
+    to?: string;
+    account?: string;
+    app?: string;
+  }>;
 }) {
   const query = await searchParams;
   await requireUser();
-  const date = query.date ?? (await getLatestDate()) ?? isoDate(new Date());
+  const [earliest, latest, accounts, allApps] = await Promise.all([
+    getEarliestDate(),
+    getLatestDate(),
+    getNetworks(),
+    getApps(),
+  ]);
+
+  // Only days that have data can be shown, so any other date is pulled back inside them.
+  const isDay = (d?: string) => !!d && /^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(Date.parse(d));
+  const inData = (d: string) =>
+    earliest && d < earliest ? earliest : latest && d > latest ? latest : d;
+  const date = isDay(query.date) ? inData(query.date!) : latest ?? isoDate(new Date());
+
+  // A filter is on once a duration is in the address. Anything not recognised is ignored.
+  const filtered = isDay(query.from) && isDay(query.to);
+  const app = filtered ? allApps.find((a) => a.id === query.app) : undefined;
+  const account = filtered ? accounts.find((a) => a.id === (app?.network_id ?? query.account)) : undefined;
+  const [from, to] = filtered
+    ? [inData(query.from!), inData(query.to!)].sort()
+    : [monthStart(date), date];
+
+  const filterBar = (
+    <DashboardFilter
+      key={[account?.id, app?.id, from, to, filtered].join("|")}
+      accounts={accounts}
+      apps={allApps}
+      account={app && !query.account ? "" : account?.id ?? ""}
+      app={app?.id ?? ""}
+      from={from}
+      to={to}
+      min={earliest ?? undefined}
+      max={latest ?? undefined}
+      filtered={filtered}
+      date={query.date}
+    />
+  );
+
+  if (filtered) {
+    return (
+      <FilteredDashboard
+        filterBar={filterBar}
+        from={from}
+        to={to}
+        account={account}
+        app={app}
+      />
+    );
+  }
 
   const [today, yesterday, mtd, prevMonth, emails] = await Promise.all([
     getMetricsForDate(date),
@@ -75,8 +133,10 @@ export default async function DashboardPage({
         title="Daily dashboard"
         subtitle={`${fmtDate(date)} · day-over-day vs ${fmtDate(prevDay(date))}`}
       >
-        <DatePicker value={date} />
+        <DatePicker value={date} min={earliest ?? undefined} max={latest ?? undefined} />
       </PageHeader>
+
+      {filterBar}
 
       {today.length === 0 ? (
         <EmptyState message={`No data recorded for ${fmtDate(date)}.`} />

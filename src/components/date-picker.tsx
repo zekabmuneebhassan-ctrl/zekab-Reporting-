@@ -1,23 +1,35 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { leaveSafely } from "@/lib/unsaved";
 
-/** Navigates to ?date=YYYY-MM-DD on the current route. */
-export function DatePicker({ value, max }: { value: string; max?: string }) {
+/**
+ * Navigates to ?date=YYYY-MM-DD on the current route. When `min` is given, dates
+ * outside `min`..`max` are never opened.
+ */
+export function DatePicker({ value, min, max }: { value: string; min?: string; max?: string }) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
+  // What is in the box, which can be a half-typed year before it is a usable date.
+  const [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
 
   return (
     <input
       type="date"
       className="input w-auto"
-      value={value}
+      value={min ? text : value}
+      min={min}
       max={max}
+      onBlur={() => setText(value)}
       onChange={(e) => {
+        const day = e.target.value;
+        setText(day);
+        if (min && (day < min || (max && day > max))) return;
         const next = new URLSearchParams(params);
-        next.set("date", e.target.value);
+        next.set("date", day);
         leaveSafely(() => router.push(`${pathname}?${next.toString()}`));
       }}
     />

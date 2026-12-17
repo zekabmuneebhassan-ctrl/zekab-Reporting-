@@ -20,7 +20,7 @@ const money = (n: number) =>
 export function TrendChart({
   data,
 }: {
-  data: { date: string; admob: number; net: number; spend: number }[];
+  data: { date: string; admob: number; inapp: number; net: number; spend: number }[];
 }) {
   return (
     <div className="h-72 w-full">
@@ -31,9 +31,10 @@ export function TrendChart({
           <YAxis tick={{ fontSize: 11 }} width={48} />
           <Tooltip formatter={(v: number) => money(v)} />
           <Legend wrapperStyle={{ fontSize: 12 }} />
-          <Line type="monotone" dataKey="admob" name="AdMob" stroke="#3b6cff" strokeWidth={2} dot={false} />
-          <Line type="monotone" dataKey="spend" name="Spend" stroke="#d93025" strokeWidth={2} dot={false} />
-          <Line type="monotone" dataKey="net" name="Net" stroke="#0f9d58" strokeWidth={2} dot={false} />
+          <Line type="monotone" dataKey="admob" name="AdMob" stroke="#3b6cff" strokeWidth={2} dot={data.length === 1} />
+          <Line type="monotone" dataKey="inapp" name="In-app" stroke="#c98500" strokeWidth={2} dot={data.length === 1} />
+          <Line type="monotone" dataKey="spend" name="Spend" stroke="#d93025" strokeWidth={2} dot={data.length === 1} />
+          <Line type="monotone" dataKey="net" name="Net" stroke="#0f9d58" strokeWidth={2} dot={data.length === 1} />
         </LineChart>
       </ResponsiveContainer>
     </div>

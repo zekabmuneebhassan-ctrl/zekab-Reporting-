@@ -75,14 +75,22 @@ export function byApp(rows: MetricJoinRow[]) {
   return groupBy(rows, (r) => ({ key: r.app_id, label: r.app_name }));
 }
 
+/** One group per day, oldest first. */
+export function byDay(rows: MetricJoinRow[]) {
+  const groups = groupBy(rows, (r) => ({ key: r.date as string, label: r.date }));
+  return groups.sort((a, b) => (a.key < b.key ? -1 : 1));
+}
+
 /** Trend series keyed by date, sorted ascending. */
 export function byDate(rows: MetricJoinRow[]) {
-  const groups = groupBy(rows, (r) => ({ key: r.date as string, label: r.date }));
+  const groups = byDay(rows);
+  // MM-DD is enough until the days shown cross into another year.
+  const oneYear = groups[0]?.key.slice(0, 4) === groups.at(-1)?.key.slice(0, 4);
   return groups
-    .sort((a, b) => (a.key < b.key ? -1 : 1))
     .map((g) => ({
-      date: g.key.slice(5), // MM-DD
+      date: oneYear ? g.key.slice(5) : g.key,
       admob: round(g.totals.admob),
+      inapp: round(g.totals.inapp),
       spend: round(g.totals.spend),
       net: round(g.totals.net),
     }));

@@ -47,21 +47,26 @@ function flatten(rows: any[]): MetricJoinRow[] {
   }));
 }
 
-/** All daily_metrics rows for an inclusive date range. */
+/** All daily_metrics rows for an inclusive date range, optionally for one app or account. */
 export async function getMetricsRange(
   from: string,
   to: string,
+  only: { appId?: string; networkId?: string } = {},
 ): Promise<MetricJoinRow[]> {
   const supabase = await createClient();
-  const page = (start: number, end: number) =>
-    supabase
+  const page = (start: number, end: number) => {
+    let query = supabase
       .from("daily_metrics")
       .select(SELECT, { count: "exact" })
       .gte("date", from)
-      .lte("date", to)
+      .lte("date", to);
+    if (only.appId) query = query.eq("app_id", only.appId);
+    if (only.networkId) query = query.eq("apps.network_id", only.networkId);
+    return query
       .order("date", { ascending: true })
       .order("id", { ascending: true })
       .range(start, end);
+  };
 
   // Supabase returns at most 1000 rows per request. The first page says how
   // many rows there are; the remaining pages are then fetched together.
@@ -89,6 +94,18 @@ export async function getLatestDate(): Promise<string | null> {
     .from("daily_metrics")
     .select("date")
     .order("date", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  return data?.date ?? null;
+}
+
+/** Oldest date that has any metrics (the start of what can be filtered). */
+export async function getEarliestDate(): Promise<string | null> {
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("daily_metrics")
+    .select("date")
+    .order("date", { ascending: true })
     .limit(1)
     .maybeSingle();
   return data?.date ?? null;
