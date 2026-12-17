@@ -57,6 +57,17 @@ export default async function DashboardPage({
   const apps = byApp(today);
   const trend = byDate(mtd);
 
+  const compare = (key: "admob" | "inapp" | "spend" | "net") => (
+    <>
+      <div>
+        MTD {money(mtdTot[key])} · prev month {money(pmTot[key])}
+      </div>
+      <div>
+        Day before ({fmtDate(prevDay(date))}): {money(y[key])}
+      </div>
+    </>
+  );
+
   return (
     <div>
       <PageHeader
@@ -75,27 +86,27 @@ export default async function DashboardPage({
               label="AdMob revenue"
               value={money(t.admob)}
               delta={pctChange(t.admob, y.admob)}
-              sub={`MTD ${money(mtdTot.admob)}`}
+              sub={compare("admob")}
             />
             <StatCard
               label="In-app revenue"
               value={money(t.inapp)}
               delta={pctChange(t.inapp, y.inapp)}
-              sub={`MTD ${money(mtdTot.inapp)}`}
+              sub={compare("inapp")}
               accent="slate"
             />
             <StatCard
               label="Campaign spend"
               value={money(t.spend)}
               delta={pctChange(t.spend, y.spend)}
-              sub={`MTD ${money(mtdTot.spend)}`}
+              sub={compare("spend")}
               accent="neg"
             />
             <StatCard
               label="Net profit"
               value={money(t.net)}
               delta={pctChange(t.net, y.net)}
-              sub={`MTD ${money(mtdTot.net)} · prev month ${money(pmTot.net)}`}
+              sub={compare("net")}
               accent={t.net < 0 ? "neg" : "pos"}
             />
           </div>

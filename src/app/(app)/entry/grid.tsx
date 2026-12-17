@@ -1,14 +1,16 @@
 "use client";
 
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { saveDailyMetric } from "@/lib/actions";
+import { saveAppOrder, saveDailyMetric } from "@/lib/actions";
 import { money } from "@/lib/format";
 
 export interface EntryRow {
   app_id: string;
   app_name: string;
   network_name: string;
+  network_id: string;
+  canMove: boolean;
   admob_revenue: number;
   inapp_revenue: number;
   campaign_spend: number;
@@ -62,6 +64,111 @@ export function EntryGrid({ date, rows }: { date: string; rows: EntryRow[] }) {
   const [saving, setSaving] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [flash, setFlash] = useState<string | null>(null);
+
+  // While arranging, the order from before is kept so Cancel can restore it.
+  const [orderBefore, setOrderBefore] = useState<string[] | null>(null);
+  const arranging = orderBefore !== null;
+  const [moved, setMoved] = useState<Set<string>>(new Set());
+  const [savingOrder, setSavingOrder] = useState(false);
+  const [orderNote, setOrderNote] = useState<{ ok: boolean; text: string } | null>(null);
+
+  // The row being dragged, and the last press, used to spot a double-click.
+  const [dragId, setDragId] = useState<string | null>(null);
+  const lastPress = useRef({ id: "", at: 0 });
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
+  function startArranging() {
+    setOrderBefore(state.map((r) => r.app_id));
+    setMoved(new Set());
+    setOrderNote(null);
+  }
+
+  /** Double-click (or double-tap) an app name and keep holding to pick it up. */
+  function press(e: React.PointerEvent, row: EntryRow) {
+    if (!row.canMove || savingOrder || e.button !== 0) return;
+    const again =
+      lastPress.current.id === row.app_id && e.timeStamp - lastPress.current.at < 500;
+    lastPress.current = { id: row.app_id, at: e.timeStamp };
+    if (!again) return;
+    e.preventDefault(); // stop the double-click from selecting the text
+    setDragId(row.app_id);
+  }
+
+  useEffect(() => {
+    if (!dragId) return;
+    let y: number | null = null;
+
+    // Takes the place of whichever app of the same account is under the pointer.
+    function move(e: PointerEvent) {
+      y = e.clientY;
+      const over = document
+        .elementFromPoint(e.clientX, e.clientY)
+        ?.closest("tr[data-app]")
+        ?.getAttribute("data-app");
+      const now = stateRef.current;
+      const from = now.findIndex((r) => r.app_id === dragId);
+      const to = now.findIndex((r) => r.app_id === over);
+      if (from < 0 || to < 0 || from === to) return;
+      if (now[from].network_id !== now[to].network_id) return;
+
+      const next = [...now];
+      next.splice(to, 0, ...next.splice(from, 1));
+      stateRef.current = next;
+      setState(next);
+      setOrderBefore((before) => before ?? now.map((r) => r.app_id));
+      setMoved((m) => new Set(m).add(now[from].network_id));
+      setOrderNote(null);
+    }
+    const drop = () => setDragId(null);
+    const noScroll = (e: TouchEvent) => e.preventDefault();
+    // Scrolls the page while the app is held near the top or bottom edge.
+    const scroller = window.setInterval(() => {
+      if (y === null) return;
+      if (y < 80) window.scrollBy(0, -12);
+      else if (y > window.innerHeight - 100) window.scrollBy(0, 12);
+    }, 30);
+
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", drop);
+    window.addEventListener("pointercancel", drop);
+    window.addEventListener("touchmove", noScroll, { passive: false });
+    document.body.style.cursor = "grabbing";
+    document.body.style.userSelect = "none";
+    return () => {
+      window.clearInterval(scroller);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", drop);
+      window.removeEventListener("pointercancel", drop);
+      window.removeEventListener("touchmove", noScroll);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+    };
+  }, [dragId]);
+
+  function cancelArranging() {
+    const before = orderBefore!;
+    setState((s) => [...s].sort((a, b) => before.indexOf(a.app_id) - before.indexOf(b.app_id)));
+    setOrderBefore(null);
+  }
+
+  async function saveOrder() {
+    setSavingOrder(true);
+    const changes = Object.fromEntries(
+      [...moved].map((id) => [
+        id,
+        state.filter((r) => r.network_id === id).map((r) => r.app_id),
+      ]),
+    );
+    const res = moved.size > 0 ? await saveAppOrder(changes) : { ok: true };
+    setSavingOrder(false);
+    if (res.ok) {
+      setOrderBefore(null);
+      setOrderNote({ ok: true, text: "Order saved." });
+    } else {
+      setOrderNote({ ok: false, text: ("error" in res && res.error) || "Could not save." });
+    }
+  }
 
   const dirtyIdx = useMemo(
     () =>
@@ -137,6 +244,28 @@ export function EntryGrid({ date, rows }: { date: string; rows: EntryRow[] }) {
 
   return (
     <div className="pb-24">
+      <div className="mb-2 flex flex-wrap items-center justify-end gap-2">
+        {orderNote && (
+          <span className={`text-sm ${orderNote.ok ? "text-pos" : "text-neg"}`}>{orderNote.text}</span>
+        )}
+        {arranging ? (
+          <>
+            <span className="text-sm text-gray-500">Double-click an app, hold and drag it.</span>
+            <button className="btn-ghost text-xs" onClick={cancelArranging} disabled={savingOrder}>
+              Cancel
+            </button>
+            <button className="btn-primary text-xs" onClick={saveOrder} disabled={savingOrder}>
+              {savingOrder ? "Saving…" : "Save order"}
+            </button>
+          </>
+        ) : (
+          rows.some((r) => r.canMove) && (
+            <button className="btn-ghost text-xs" onClick={startArranging}>
+              ↕ Arrange apps
+            </button>
+          )
+        )}
+      </div>
       <div className="card overflow-hidden">
         <div className="overflow-x-auto">
           <table className="min-w-full border-separate border-spacing-0 text-sm">
@@ -199,13 +328,22 @@ export function EntryGrid({ date, rows }: { date: string; rows: EntryRow[] }) {
                       return (
                         <tr
                           key={r.app_id}
+                          data-app={r.app_id}
                           className={`group border-b border-gray-100 ${
-                            dirty ? "bg-amber-50/60" : "hover:bg-brand-50/40"
+                            dragId === r.app_id
+                              ? "bg-brand-100"
+                              : dirty
+                                ? "bg-amber-50/60"
+                                : "hover:bg-brand-50/40"
                           }`}
                         >
                           <td
-                            className={`td sticky left-0 max-w-[220px] truncate bg-white pl-6 font-medium group-hover:bg-brand-50/40 ${
+                            onPointerDown={(e) => press(e, r)}
+                            title={r.canMove ? "Double-click, hold and drag to move" : undefined}
+                            className={`td sticky left-0 max-w-[220px] touch-manipulation truncate bg-white pl-6 font-medium group-hover:bg-brand-50/40 ${
                               dirty ? "!bg-amber-50/60" : ""
+                            } ${r.canMove ? (arranging ? "cursor-grab select-none" : "cursor-pointer select-none") : ""} ${
+                              dragId === r.app_id ? "!cursor-grabbing !bg-brand-100" : ""
                             }`}
                           >
                             <span
@@ -213,6 +351,9 @@ export function EntryGrid({ date, rows }: { date: string; rows: EntryRow[] }) {
                                 dirty ? "bg-amber-500" : "bg-transparent"
                               }`}
                             />
+                            {arranging && r.canMove && (
+                              <span aria-hidden className="mr-2 text-gray-400">⠿</span>
+                            )}
                             {r.app_name}
                             {!r.exists && (
                               <span className="ml-2 rounded bg-gray-100 px-1 text-[10px] text-gray-500">
@@ -220,12 +361,12 @@ export function EntryGrid({ date, rows }: { date: string; rows: EntryRow[] }) {
                               </span>
                             )}
                           </td>
-                          <NumCell v={r.admob_revenue} money onChange={(v) => update(i, { admob_revenue: v ?? 0 })} />
-                          <NumCell v={r.inapp_revenue} money onChange={(v) => update(i, { inapp_revenue: v ?? 0 })} />
-                          <NumCell v={r.campaign_spend} money onChange={(v) => update(i, { campaign_spend: v ?? 0 })} />
-                          <NumCell v={r.installs} onChange={(v) => update(i, { installs: v })} />
-                          <NumCell v={r.uninstalls} onChange={(v) => update(i, { uninstalls: v })} />
-                          <NumCell v={r.active_users} onChange={(v) => update(i, { active_users: v })} />
+                          <NumCell field="admob_revenue" v={r.admob_revenue} money onChange={(v) => update(i, { admob_revenue: v ?? 0 })} />
+                          <NumCell field="inapp_revenue" v={r.inapp_revenue} money onChange={(v) => update(i, { inapp_revenue: v ?? 0 })} />
+                          <NumCell field="campaign_spend" v={r.campaign_spend} money onChange={(v) => update(i, { campaign_spend: v ?? 0 })} />
+                          <NumCell field="installs" v={r.installs} onChange={(v) => update(i, { installs: v })} />
+                          <NumCell field="uninstalls" v={r.uninstalls} onChange={(v) => update(i, { uninstalls: v })} />
+                          <NumCell field="active_users" v={r.active_users} onChange={(v) => update(i, { active_users: v })} />
                           <td
                             className={`td text-right font-semibold ${
                               net < 0 ? "text-neg" : "text-gray-900"
@@ -292,11 +433,27 @@ function NumTh({ children }: { children: React.ReactNode }) {
   return <th className="th text-right">{children}</th>;
 }
 
+/** Enter goes to the same column of the next app; Shift+Enter goes back. */
+function moveDown(e: React.KeyboardEvent<HTMLInputElement>) {
+  if (e.key !== "Enter") return;
+  e.preventDefault();
+  const column = Array.from(
+    document.querySelectorAll<HTMLInputElement>(`input[data-field="${e.currentTarget.dataset.field}"]`),
+  );
+  const next = column[column.indexOf(e.currentTarget) + (e.shiftKey ? -1 : 1)];
+  if (!next) return;
+  next.focus({ preventScroll: true });
+  next.scrollIntoView({ block: "nearest" }); // keeps it clear of the Save bar
+  next.select(); // so typing replaces the old figure
+}
+
 function NumCell({
+  field,
   v,
   onChange,
   money,
 }: {
+  field: keyof Vals;
   v: number | null | undefined;
   onChange: (v: number | null) => void;
   money?: boolean;
@@ -307,7 +464,10 @@ function NumCell({
         type="number"
         step={money ? "0.01" : "1"}
         inputMode="decimal"
-        className="w-24 rounded-md border border-transparent bg-transparent px-2 py-1.5 text-right tabular-nums outline-none hover:border-gray-200 focus:border-brand-500 focus:bg-white focus:ring-2 focus:ring-brand-500/20"
+        enterKeyHint="next"
+        data-field={field}
+        onKeyDown={moveDown}
+        className="scroll-mb-24 scroll-mt-16 w-24 rounded-md border border-transparent bg-transparent px-2 py-1.5 text-right tabular-nums outline-none hover:border-gray-200 focus:border-brand-500 focus:bg-white focus:ring-2 focus:ring-brand-500/20"
         value={v ?? ""}
         placeholder={money ? "0.00" : "—"}
         onChange={(e) =>

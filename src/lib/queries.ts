@@ -118,6 +118,37 @@ export async function getAvailableMonths(): Promise<string[]> {
   return ((data as { ym: string }[]) ?? []).map((r) => r.ym);
 }
 
+export interface MonthTotals {
+  ym: string;
+  admob: number;
+  inapp: number;
+  spend: number;
+  net: number;
+}
+
+/** One total per month, summed from the database's monthly rollup. */
+export async function getMonthTotals(months: string[]): Promise<MonthTotals[]> {
+  const supabase = createClient();
+  return Promise.all(
+    months.map(async (ym) => {
+      const [year, month] = ym.split("-").map(Number);
+      const { data, error } = await supabase.rpc("monthly_summary", {
+        p_year: year,
+        p_month: month,
+      });
+      if (error) throw new Error(error.message);
+      const total = { ym, admob: 0, inapp: 0, spend: 0, net: 0 };
+      for (const r of (data as any[]) ?? []) {
+        total.admob += Number(r.admob_revenue);
+        total.inapp += Number(r.inapp_revenue);
+        total.spend += Number(r.campaign_spend);
+        total.net += Number(r.net);
+      }
+      return total;
+    }),
+  );
+}
+
 /** Map of user_id -> email, for audit "last edited by" tooltips (admin RPC). */
 export async function getUserEmailMap(): Promise<Record<string, string>> {
   const supabase = createClient();

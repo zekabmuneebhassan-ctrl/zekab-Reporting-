@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { requireImport, requireRole, requireUser } from "@/lib/auth";
 import { getApps, getMetricsRange, getNetworks } from "@/lib/queries";
+import { lastEntryDate } from "@/lib/format";
+import { getAppOrder, writeAppOrder, type AppOrder } from "@/lib/branding";
 import { toCsv } from "@/lib/csv";
 import { buildWorkbook } from "@/lib/workbook";
 import { appKey, mergeRows } from "@/lib/import-parse";
@@ -37,6 +39,9 @@ export async function saveDailyMetric(
   if (!payload.app_id || !payload.date) {
     return { ok: false, error: "App and date are required." };
   }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(payload.date) || payload.date > lastEntryDate()) {
+    return { ok: false, error: "Only dates before today can be added or edited." };
+  }
 
   const { error } = await supabase
     .from("daily_metrics")
@@ -45,6 +50,33 @@ export async function saveDailyMetric(
   if (error) return { ok: false, error: error.message };
   revalidatePath("/dashboard");
   revalidatePath("/monthly");
+  return { ok: true };
+}
+
+/** Save the order of apps on Data entry, for the accounts that were changed. */
+export async function saveAppOrder(changes: AppOrder): Promise<ActionResult> {
+  const user = await requireRole(["admin", "editor"]);
+  const scope = user.role === "editor" ? user.networkScope ?? [] : [];
+  const apps = await getApps();
+
+  try {
+    const order = await getAppOrder();
+    for (const [accountId, appIds] of Object.entries(changes)) {
+      if (scope.length > 0 && !scope.includes(accountId)) {
+        return { ok: false, error: "You cannot arrange that account." };
+      }
+      const own = new Set(apps.filter((a) => a.network_id === accountId).map((a) => a.id));
+      const ids = [...new Set(appIds)].filter((id) => own.has(id));
+      // Apps not shown on this date keep a place after the ones that were moved.
+      const hidden = (order[accountId] ?? []).filter((id) => own.has(id) && !ids.includes(id));
+      order[accountId] = [...ids, ...hidden];
+    }
+    const error = await writeAppOrder(order);
+    if (error) return { ok: false, error };
+  } catch {
+    return { ok: false, error: "Could not save the order. Please try again." };
+  }
+  revalidatePath("/entry");
   return { ok: true };
 }
 

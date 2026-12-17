@@ -33,14 +33,31 @@ export function ownImage(url: unknown): string | null {
   return typeof url === "string" && url.startsWith(publicBase()) ? url : null;
 }
 
+/** A saved settings file, or null if nothing has been saved yet. */
+async function readJson(file: string): Promise<any> {
+  const res = await fetch(`${publicBase()}${file}?t=${Date.now()}`, {
+    cache: "no-store",
+  });
+  if (res.status === 400 || res.status === 404) return null;
+  if (!res.ok) throw new Error(`Could not read ${file}.`);
+  return res.json();
+}
+
+async function writeJson(file: string, value: unknown): Promise<string | null> {
+  const bucket = await storage();
+  const { error } = await bucket.upload(file, Buffer.from(JSON.stringify(value)), {
+    contentType: "application/json",
+    cacheControl: "0",
+    upsert: true,
+  });
+  return error?.message ?? null;
+}
+
 export const getBranding = cache(async (): Promise<Branding> => {
   noStore(); // outside the try: Next uses it to mark the page as dynamic
   try {
-    const res = await fetch(`${publicBase()}${SETTINGS}?t=${Date.now()}`, {
-      cache: "no-store",
-    });
-    if (!res.ok) return DEFAULTS; // nothing saved yet
-    const saved = await res.json();
+    const saved = await readJson(SETTINGS);
+    if (!saved) return DEFAULTS;
     return {
       name: typeof saved.name === "string" && saved.name ? saved.name : DEFAULTS.name,
       subtitle: typeof saved.subtitle === "string" ? saved.subtitle : DEFAULTS.subtitle,
@@ -64,13 +81,20 @@ async function storage() {
 }
 
 export async function writeBranding(branding: Branding): Promise<string | null> {
-  const bucket = await storage();
-  const { error } = await bucket.upload(SETTINGS, Buffer.from(JSON.stringify(branding)), {
-    contentType: "application/json",
-    cacheControl: "0",
-    upsert: true,
-  });
-  return error?.message ?? null;
+  return writeJson(SETTINGS, branding);
+}
+
+/** The chosen order of apps on Data entry: account id -> app ids. */
+export type AppOrder = Record<string, string[]>;
+const APP_ORDER = "app-order.json";
+
+export async function getAppOrder(): Promise<AppOrder> {
+  noStore();
+  return (await readJson(APP_ORDER)) ?? {};
+}
+
+export async function writeAppOrder(order: AppOrder): Promise<string | null> {
+  return writeJson(APP_ORDER, order);
 }
 
 export async function uploadImage(

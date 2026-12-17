@@ -26,7 +26,7 @@ export function StatCard({
 }: {
   label: string;
   value: string;
-  sub?: string;
+  sub?: React.ReactNode;
   delta?: number | null;
   accent?: "brand" | "pos" | "neg" | "slate";
 }) {

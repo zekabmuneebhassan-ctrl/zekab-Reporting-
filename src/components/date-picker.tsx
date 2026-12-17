@@ -3,7 +3,7 @@
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 
 /** Navigates to ?date=YYYY-MM-DD on the current route. */
-export function DatePicker({ value }: { value: string }) {
+export function DatePicker({ value, max }: { value: string; max?: string }) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -13,6 +13,7 @@ export function DatePicker({ value }: { value: string }) {
       type="date"
       className="input w-auto"
       value={value}
+      max={max}
       onChange={(e) => {
         const next = new URLSearchParams(params);
         next.set("date", e.target.value);
