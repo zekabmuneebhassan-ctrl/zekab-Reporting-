@@ -195,6 +195,7 @@ export default async function DashboardPage({
                   <th className="th">App</th>
                   <th className="th">Account</th>
                   <th className="th text-right">AdMob</th>
+                  <th className="th text-right">In-app</th>
                   <th className="th text-right">Spend</th>
                   <th className="th text-right">Net</th>
                   <th className="th text-right">Installs</th>
@@ -216,6 +217,7 @@ export default async function DashboardPage({
                       <td className="td font-medium">{r.app_name}</td>
                       <td className="td text-gray-500">{r.network_name}</td>
                       <td className="td text-right"><MoneyCell v={r.admob_revenue} /></td>
+                      <td className="td text-right"><MoneyCell v={r.inapp_revenue} /></td>
                       <td className="td text-right"><MoneyCell v={r.campaign_spend} /></td>
                       <td className="td text-right"><MoneyCell v={r.net} /></td>
                       <td className="td text-right">{int(r.installs)}</td>
