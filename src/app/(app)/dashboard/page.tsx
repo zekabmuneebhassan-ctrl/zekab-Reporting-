@@ -32,10 +32,11 @@ function prevDay(d: string): string {
 export default async function DashboardPage({
   searchParams,
 }: {
-  searchParams: { date?: string };
+  searchParams: Promise<{ date?: string }>;
 }) {
+  const query = await searchParams;
   await requireUser();
-  const date = searchParams.date ?? (await getLatestDate()) ?? isoDate(new Date());
+  const date = query.date ?? (await getLatestDate()) ?? isoDate(new Date());
 
   const [today, yesterday, mtd, prevMonth, emails] = await Promise.all([
     getMetricsForDate(date),

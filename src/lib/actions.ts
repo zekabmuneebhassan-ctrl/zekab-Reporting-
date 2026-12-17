@@ -21,7 +21,7 @@ export async function saveDailyMetric(
   form: FormData,
 ): Promise<ActionResult> {
   const user = await requireRole(["admin", "editor"]);
-  const supabase = createClient();
+  const supabase = await createClient();
 
   const payload = {
     app_id: String(form.get("app_id")),
@@ -83,7 +83,7 @@ export async function saveAppOrder(changes: AppOrder): Promise<ActionResult> {
 /** Upsert one 12-hour report row. */
 export async function saveTwelveHour(form: FormData): Promise<ActionResult> {
   const user = await requireRole(["admin", "editor"]);
-  const supabase = createClient();
+  const supabase = await createClient();
 
   const slot = String(form.get("slot") || "first") === "second" ? "second" : "first";
   const payload = {
@@ -115,7 +115,7 @@ export async function saveTwelveHourBulk(
   meta: { report_date: string; slot: "first" | "second" },
 ): Promise<ActionResult & { saved?: number }> {
   const user = await requireRole(["admin", "editor"]);
-  const supabase = createClient();
+  const supabase = await createClient();
   const slot = meta.slot === "second" ? "second" : "first";
 
   const payload = rows
@@ -144,7 +144,7 @@ export async function saveTwelveHourBulk(
 /** Admin: create/rename a network. */
 export async function saveNetwork(form: FormData): Promise<ActionResult> {
   await requireRole(["admin"]);
-  const supabase = createClient();
+  const supabase = await createClient();
   const id = form.get("id") ? String(form.get("id")) : null;
   const row = {
     name: String(form.get("name")).trim(),
@@ -171,7 +171,7 @@ function addError(error: { code?: string; message: string }): string {
 /** Admin: create/rename an app under a network. */
 export async function saveApp(form: FormData): Promise<ActionResult> {
   await requireRole(["admin"]);
-  const supabase = createClient();
+  const supabase = await createClient();
   const id = form.get("id") ? String(form.get("id")) : null;
   const row = {
     network_id: String(form.get("network_id")),
@@ -201,7 +201,7 @@ export async function setDeleted(
   deleted: boolean,
 ): Promise<ActionResult> {
   await requireRole(["admin"]);
-  const supabase = createClient();
+  const supabase = await createClient();
   const { data, error } = await supabase
     .from(kind === "account" ? "networks" : "apps")
     .update({ active: !deleted })
@@ -218,7 +218,7 @@ export async function setDeleted(
 /** Admin: set a user's role and optional network scope. */
 export async function setUserRole(form: FormData): Promise<ActionResult> {
   await requireRole(["admin"]);
-  const supabase = createClient();
+  const supabase = await createClient();
   const user_id = String(form.get("user_id"));
   const role = String(form.get("role")) as "admin" | "editor" | "viewer";
   const scopeRaw = form.getAll("network_scope").map(String).filter(Boolean);
@@ -434,7 +434,7 @@ export async function bulkImportSmart(
   if (!name) return { ok: false, error: "Missing account name." };
   if (rows.length === 0) return { ok: false, error: "No rows to import." };
 
-  const supabase = createClient();
+  const supabase = await createClient();
   const isAdmin = user.role === "admin";
 
   let { data: net } = await supabase
@@ -569,7 +569,7 @@ export async function restoreForImport(
   appIds: string[],
 ): Promise<ActionResult> {
   await requireRole(["admin"]);
-  const supabase = createClient();
+  const supabase = await createClient();
   for (const [table, ids] of [
     ["networks", accountIds],
     ["apps", appIds],
@@ -593,7 +593,7 @@ export async function deleteOldData(old: {
   twelveHour: boolean;
 }): Promise<ActionResult> {
   await requireRole(["admin"]);
-  const supabase = createClient();
+  const supabase = await createClient();
 
   // Ids travel in the request address, so delete in small batches.
   for (const [table, ids] of [

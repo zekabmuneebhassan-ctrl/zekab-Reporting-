@@ -19,7 +19,7 @@ export async function getTwelveHour(
   date: string,
   slot: TwelveHourSlot,
 ): Promise<TwelveRow[]> {
-  const supabase = createClient();
+  const supabase = await createClient();
   const { data, error } = await supabase
     .from("twelve_hour_reports")
     .select(

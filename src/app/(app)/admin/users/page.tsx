@@ -18,7 +18,7 @@ interface AdminUser {
 
 export default async function UsersPage() {
   const me = await requireRole(["admin"]);
-  const supabase = createClient();
+  const supabase = await createClient();
   const [{ data }, networks, auth] = await Promise.all([
     supabase.rpc("admin_list_users"),
     getNetworks(),

@@ -86,6 +86,6 @@ export async function changePassword(form: FormData): Promise<Result> {
   });
   if (wrong) return { ok: false, error: "The current password is not correct." };
 
-  const { error } = await createClient().auth.updateUser({ password: next });
+  const { error } = await (await createClient()).auth.updateUser({ password: next });
   return error ? { ok: false, error: error.message } : { ok: true };
 }

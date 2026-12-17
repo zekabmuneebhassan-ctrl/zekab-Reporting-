@@ -21,7 +21,7 @@ export interface SessionUser {
  * Cached per-request so multiple components don't re-query.
  */
 export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
-  const supabase = createClient();
+  const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();

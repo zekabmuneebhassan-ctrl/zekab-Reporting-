@@ -11,14 +11,15 @@ export const dynamic = "force-dynamic";
 export default async function EntryPage({
   searchParams,
 }: {
-  searchParams: { date?: string };
+  searchParams: Promise<{ date?: string }>;
 }) {
+  const query = await searchParams;
   const user = await requireRole(["admin", "editor"]);
   // Editors limited to some accounts can only arrange those.
   const scope = user.role === "editor" ? user.networkScope ?? [] : [];
   const last = lastEntryDate();
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(searchParams.date ?? "")
-    ? searchParams.date!
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(query.date ?? "")
+    ? query.date!
     : last;
   const open = date <= last;
 

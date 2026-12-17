@@ -35,13 +35,14 @@ function monthBounds(ym: string) {
 export default async function MonthlyPage({
   searchParams,
 }: {
-  searchParams: { month?: string };
+  searchParams: Promise<{ month?: string }>;
 }) {
+  const query = await searchParams;
   await requireUser();
   const months = await getAvailableMonths();
   const latest = await getLatestDate();
   const ym =
-    searchParams.month ??
+    query.month ??
     months[0] ??
     (latest ? latest.slice(0, 7) : isoDate(new Date()).slice(0, 7));
 

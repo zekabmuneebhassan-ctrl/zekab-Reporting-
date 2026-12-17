@@ -19,11 +19,12 @@ function prevDay(d: string): string {
 export default async function TwelveHourPage({
   searchParams,
 }: {
-  searchParams: { date?: string; slot?: string };
+  searchParams: Promise<{ date?: string; slot?: string }>;
 }) {
+  const query = await searchParams;
   const user = await requireUser();
-  const date = searchParams.date ?? isoDate(new Date());
-  const slot: TwelveHourSlot = searchParams.slot === "second" ? "second" : "first";
+  const date = query.date ?? isoDate(new Date());
+  const slot: TwelveHourSlot = query.slot === "second" ? "second" : "first";
   const yday = prevDay(date);
 
   const [today, yesterday, apps, networks] = await Promise.all([

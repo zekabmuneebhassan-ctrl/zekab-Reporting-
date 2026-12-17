@@ -52,7 +52,7 @@ export async function getMetricsRange(
   from: string,
   to: string,
 ): Promise<MetricJoinRow[]> {
-  const supabase = createClient();
+  const supabase = await createClient();
   const page = (start: number, end: number) =>
     supabase
       .from("daily_metrics")
@@ -84,7 +84,7 @@ export async function getMetricsForDate(date: string): Promise<MetricJoinRow[]> 
 
 /** Most recent date that has any metrics (for a sensible default). */
 export async function getLatestDate(): Promise<string | null> {
-  const supabase = createClient();
+  const supabase = await createClient();
   const { data } = await supabase
     .from("daily_metrics")
     .select("date")
@@ -95,7 +95,7 @@ export async function getLatestDate(): Promise<string | null> {
 }
 
 export async function getNetworks(): Promise<Network[]> {
-  const supabase = createClient();
+  const supabase = await createClient();
   const { data } = await supabase
     .from("networks")
     .select("*")
@@ -104,7 +104,7 @@ export async function getNetworks(): Promise<Network[]> {
 }
 
 export async function getApps(): Promise<App[]> {
-  const supabase = createClient();
+  const supabase = await createClient();
   const { data } = await supabase
     .from("apps")
     .select("*")
@@ -113,7 +113,7 @@ export async function getApps(): Promise<App[]> {
 }
 
 export async function getAvailableMonths(): Promise<string[]> {
-  const supabase = createClient();
+  const supabase = await createClient();
   const { data } = await supabase.rpc("available_months");
   return ((data as { ym: string }[]) ?? []).map((r) => r.ym);
 }
@@ -128,7 +128,7 @@ export interface MonthTotals {
 
 /** One total per month, summed from the database's monthly rollup. */
 export async function getMonthTotals(months: string[]): Promise<MonthTotals[]> {
-  const supabase = createClient();
+  const supabase = await createClient();
   return Promise.all(
     months.map(async (ym) => {
       const [year, month] = ym.split("-").map(Number);
@@ -151,7 +151,7 @@ export async function getMonthTotals(months: string[]): Promise<MonthTotals[]> {
 
 /** Map of user_id -> email, for audit "last edited by" tooltips (admin RPC). */
 export async function getUserEmailMap(): Promise<Record<string, string>> {
-  const supabase = createClient();
+  const supabase = await createClient();
   const { data } = await supabase.rpc("admin_list_users");
   const map: Record<string, string> = {};
   for (const u of (data as any[]) ?? []) {
