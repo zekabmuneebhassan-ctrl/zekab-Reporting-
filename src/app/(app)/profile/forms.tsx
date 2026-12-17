@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { changePassword, saveProfile } from "@/lib/profile-actions";
 import { PictureField, type Picture } from "@/components/picture-field";
+import { createClient } from "@/lib/supabase/client";
 
 type Message = { ok: boolean; text: string } | null;
 
@@ -27,6 +28,19 @@ export function ProfileForms({
   const [busy, setBusy] = useState(false);
   const [profileMessage, setProfileMessage] = useState<Message>(null);
   const [passwordMessage, setPasswordMessage] = useState<Message>(null);
+  const [devicesMessage, setDevicesMessage] = useState<Message>(null);
+
+  async function signOutOthers() {
+    if (!window.confirm("Sign out your account on all other devices? This device stays signed in.")) return;
+    setBusy(true);
+    setDevicesMessage(null);
+    const { error } = await createClient().auth.signOut({ scope: "others" });
+    setBusy(false);
+    setDevicesMessage({
+      ok: !error,
+      text: error ? error.message : "Done. Your other devices are signed out.",
+    });
+  }
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -109,6 +123,18 @@ export function ProfileForms({
         </button>
         <Note message={passwordMessage} />
       </form>
+
+      <div className="card space-y-3 p-5">
+        <h2 className="text-sm font-semibold text-gray-700">Other devices</h2>
+        <p className="text-sm text-gray-600">
+          Lost a phone, or signed in on someone else&apos;s computer? This signs your account out
+          everywhere except here.
+        </p>
+        <button type="button" className="btn-ghost text-neg" onClick={signOutOthers} disabled={busy}>
+          Sign out my other devices
+        </button>
+        <Note message={devicesMessage} />
+      </div>
     </div>
   );
 }
