@@ -1,7 +1,7 @@
 import { requireRole } from "@/lib/auth";
 import { getAppOrder } from "@/lib/branding";
 import { getApps, getNetworks, getMetricsForDate } from "@/lib/queries";
-import { lastEntryDate, fmtDate } from "@/lib/format";
+import { lastEntryDate, fmtDate, fmtTime } from "@/lib/format";
 import { PageHeader, EmptyState } from "@/components/ui";
 import { DatePicker } from "@/components/date-picker";
 import { EntryGrid, type EntryRow } from "./grid";
@@ -57,7 +57,7 @@ export default async function EntryPage({
         campaign_spend: m?.campaign_spend ?? 0,
         installs: m?.installs ?? null,
         uninstalls: m?.uninstalls ?? null,
-        active_users: m?.active_users ?? null,
+        engagement: fmtTime(m?.active_users),
         exists: !!m,
       };
     })

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { requireImport, requireRole, requireUser } from "@/lib/auth";
 import { getApps, getMetricsRange, getNetworks } from "@/lib/queries";
-import { lastEntryDate } from "@/lib/format";
+import { lastEntryDate, fmtTime, parseTime } from "@/lib/format";
 import { getAppOrder, writeAppOrder, type AppOrder } from "@/lib/branding";
 import { toCsv } from "@/lib/csv";
 import { buildWorkbook } from "@/lib/workbook";
@@ -23,12 +23,22 @@ export async function saveDailyMetric(
   const user = await requireRole(["admin", "editor"]);
   const supabase = await createClient();
 
+  const engagement = parseTime(String(form.get("engagement") ?? ""));
+  if (engagement === undefined) {
+    return { ok: false, error: "Engagement time must look like 2:07 (minutes:seconds)." };
+  }
+  const installs = numOrNull(form.get("installs"));
+  const uninstalls = numOrNull(form.get("uninstalls"));
+  if ([installs, uninstalls].some((n) => n !== null && !Number.isInteger(n))) {
+    return { ok: false, error: "Installs and uninstalls must be whole numbers." };
+  }
+
   const payload = {
     app_id: String(form.get("app_id")),
     date: String(form.get("date")),
-    active_users: numOrNull(form.get("active_users")),
-    installs: numOrNull(form.get("installs")),
-    uninstalls: numOrNull(form.get("uninstalls")),
+    active_users: engagement,
+    installs,
+    uninstalls,
     admob_revenue: num(form.get("admob_revenue")),
     inapp_revenue: num(form.get("inapp_revenue")),
     campaign_spend: num(form.get("campaign_spend")),
@@ -312,7 +322,7 @@ const EXPORT_COLUMNS = [
   { key: "date", label: "Date" },
   { key: "network_name", label: "Account" },
   { key: "app_name", label: "App" },
-  { key: "active_users", label: "Active users" },
+  { key: "engagement", label: "Engagement time" },
   { key: "installs", label: "Installs" },
   { key: "uninstalls", label: "Uninstalls" },
   { key: "admob_revenue", label: "AdMob revenue" },
@@ -341,7 +351,10 @@ export async function exportMetricsCsv(
   let rows = await getMetricsRange(from, to);
   if (networkId) rows = rows.filter((r) => r.network_id === networkId);
 
-  const csv = toCsv(EXPORT_COLUMNS, rows);
+  const csv = toCsv(
+    EXPORT_COLUMNS,
+    rows.map((r) => ({ ...r, engagement: fmtTime(r.active_users) })),
+  );
   const filename = `metrics_${from}_to_${to}.csv`;
   return { ok: true, csv, filename, rows: rows.length };
 }

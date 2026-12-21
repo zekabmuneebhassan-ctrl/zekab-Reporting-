@@ -1,6 +1,7 @@
 // Builds the Excel export: monthly "Summary" tabs followed by one tab per
 // account, matching the layout of the team's original spreadsheet.
 import ExcelJS from "exceljs";
+import { fmtTime } from "./format";
 
 export interface WorkbookRow {
   date: string;
@@ -98,7 +99,7 @@ function addAccount(wb: ExcelJS.Workbook, name: string, rows: WorkbookRow[]) {
   }));
 
   const header = ws.addRow([
-    "Date", name, "Active Users", "Install", "Unistall",
+    "Date", name, "Engagement Time", "Install", "Unistall",
     "Gain/Loss", "Revenue", "InApp", "Campaign", "Net",
   ]);
   header.eachCell((c) => {
@@ -115,7 +116,7 @@ function addAccount(wb: ExcelJS.Workbook, name: string, rows: WorkbookRow[]) {
     ws.addRow([
       utc(r.date),
       r.app_name,
-      r.active_users,
+      fmtTime(r.active_users) || null,
       r.installs,
       r.uninstalls,
       hasInstalls

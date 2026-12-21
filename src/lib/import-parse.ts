@@ -1,6 +1,7 @@
 // Parsing shared by the CSV and Excel importers. No "@/..." imports, so it can
 // run in the browser, in a server action, or in a standalone test.
 import type { Workbook, CellValue } from "exceljs";
+import { parseTime } from "./format";
 
 export type Field =
   | "admob_revenue"
@@ -46,8 +47,12 @@ export const FIELD_SYNONYMS: Record<string, Field | "ignore"> = {
   uninstalls: "uninstalls",
   uninstall: "uninstalls",
   unistall: "uninstalls",
-  active_users: "active_users",
-  "active users": "active_users",
+  // The "active_users" field now holds engagement time, so only columns that say
+  // so are read into it; a count of active users would be taken for seconds.
+  "engagement time": "active_users",
+  engagement: "active_users",
+  active_users: "ignore",
+  "active users": "ignore",
   "gain/loss": "ignore",
   gain_loss: "ignore",
   net: "ignore",
@@ -107,7 +112,7 @@ export function appKey(name: string): string {
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const MONEY = ["admob_revenue", "inapp_revenue", "campaign_spend"] as const;
-const COUNTS = ["installs", "uninstalls", "active_users"] as const;
+const COUNTS = ["installs", "uninstalls"] as const;
 const isMoney = (f: Field) => (MONEY as readonly string[]).includes(f);
 
 /** Adds together rows for the same app and date; the database allows only one. */
@@ -123,6 +128,8 @@ export function mergeRows(rows: ImportRow[]): ImportRow[] {
     for (const f of [...MONEY, ...COUNTS]) {
       if (r[f] !== undefined) m[f] = round2((m[f] ?? 0) + r[f]!);
     }
+    // A time is not added up; the later row wins.
+    if (r.active_users !== undefined) m.active_users = r.active_users;
   }
   return Array.from(merged.values());
 }
@@ -139,6 +146,15 @@ function plain(v: CellValue): string | number | Date | undefined {
   return undefined;
 }
 
+/** Seconds from a time cell. Excel reads a typed 2:07 as 2 hours 7 minutes. */
+function timeCell(v: string | number | Date | undefined): number | undefined {
+  if (v instanceof Date) {
+    const [h, m, s] = [v.getUTCHours(), v.getUTCMinutes(), v.getUTCSeconds()];
+    return s === 0 ? h * 60 + m : m * 60 + s;
+  }
+  return typeof v === "string" ? parseTime(v) ?? undefined : undefined;
+}
+
 /** One file row. "skipped" = it has data but no usable app name or date. */
 function toRow(
   appName: string,
@@ -149,6 +165,14 @@ function toRow(
   const values: Partial<Record<Field, number>> = {};
   let hasData = false;
   for (const [field, v] of cells) {
+    if (field === "active_users") {
+      const seconds = timeCell(v);
+      if (seconds !== undefined) {
+        values[field] = seconds;
+        hasData ||= seconds !== 0;
+      }
+      continue;
+    }
     const num = typeof v === "number" ? v : typeof v === "string" ? cleanNumber(v) : undefined;
     if (num !== undefined) {
       values[field] = isMoney(field) ? round2(num) : Math.round(num);

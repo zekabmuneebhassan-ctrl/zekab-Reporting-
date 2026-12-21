@@ -9,7 +9,7 @@ import {
   getUserEmailMap,
 } from "@/lib/queries";
 import { sum, byNetwork, byApp, byDate } from "@/lib/aggregate";
-import { isoDate, fmtDate, money, int } from "@/lib/format";
+import { isoDate, fmtDate, fmtTime, money, int } from "@/lib/format";
 import { pctChange } from "@/lib/format";
 import { PageHeader, StatCard, MoneyCell, EmptyState } from "@/components/ui";
 import { TrendChart, NetworkBarChart } from "@/components/charts";
@@ -205,8 +205,6 @@ export default async function DashboardPage({
                   <th className="th text-right">In-app</th>
                   <th className="th text-right">Spend</th>
                   <th className="th text-right">Net</th>
-                  <th className="th text-right">Installs</th>
-                  <th className="th text-right">Active users</th>
                 </tr>
               </thead>
               <tbody>
@@ -225,8 +223,6 @@ export default async function DashboardPage({
                     <td className="td text-right font-medium">
                       <MoneyCell v={n.totals.net} />
                     </td>
-                    <td className="td text-right">{int(n.totals.installs)}</td>
-                    <td className="td text-right">{int(n.totals.activeUsers)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -237,8 +233,6 @@ export default async function DashboardPage({
                   <td className="td text-right"><MoneyCell v={t.inapp} /></td>
                   <td className="td text-right"><MoneyCell v={t.spend} /></td>
                   <td className="td text-right"><MoneyCell v={t.net} /></td>
-                  <td className="td text-right">{int(t.installs)}</td>
-                  <td className="td text-right">{int(t.activeUsers)}</td>
                 </tr>
               </tfoot>
             </table>
@@ -259,6 +253,7 @@ export default async function DashboardPage({
                   <th className="th text-right">Spend</th>
                   <th className="th text-right">Net</th>
                   <th className="th text-right">Installs</th>
+                  <th className="th text-right">Engagement</th>
                   <th className="th">Source</th>
                 </tr>
               </thead>
@@ -281,6 +276,7 @@ export default async function DashboardPage({
                       <td className="td text-right"><MoneyCell v={r.campaign_spend} /></td>
                       <td className="td text-right"><MoneyCell v={r.net} /></td>
                       <td className="td text-right">{int(r.installs)}</td>
+                      <td className="td text-right tabular-nums">{fmtTime(r.active_users) || "–"}</td>
                       <td className="td">
                         <span className="rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-500">
                           {r.source}

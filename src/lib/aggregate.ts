@@ -7,7 +7,6 @@ export interface Totals {
   net: number;
   installs: number;
   uninstalls: number;
-  activeUsers: number;
 }
 
 export function emptyTotals(): Totals {
@@ -18,7 +17,6 @@ export function emptyTotals(): Totals {
     net: 0,
     installs: 0,
     uninstalls: 0,
-    activeUsers: 0,
   };
 }
 
@@ -30,7 +28,6 @@ export function sum(rows: MetricJoinRow[]): Totals {
     t.net += r.net;
     t.installs += r.installs ?? 0;
     t.uninstalls += r.uninstalls ?? 0;
-    t.activeUsers += r.active_users ?? 0;
     return t;
   }, emptyTotals());
 }
@@ -59,7 +56,6 @@ function groupBy<K extends string>(
     g.totals.net += r.net;
     g.totals.installs += r.installs ?? 0;
     g.totals.uninstalls += r.uninstalls ?? 0;
-    g.totals.activeUsers += r.active_users ?? 0;
   }
   return [...map.values()].sort((a, b) => b.totals.net - a.totals.net);
 }

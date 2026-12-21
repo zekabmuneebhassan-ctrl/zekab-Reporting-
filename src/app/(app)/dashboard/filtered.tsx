@@ -1,6 +1,6 @@
 import { getMetricsRange } from "@/lib/queries";
 import { sum, byNetwork, byApp, byDate, byDay, round, type Totals } from "@/lib/aggregate";
-import { fmtDate, money, int, pctChange } from "@/lib/format";
+import { fmtDate, fmtTime, money, int, pctChange } from "@/lib/format";
 import { PageHeader, StatCard, MoneyCell, EmptyState } from "@/components/ui";
 import { TrendChart, NetworkBarChart } from "@/components/charts";
 import type { App, Network } from "@/lib/types";
@@ -68,7 +68,6 @@ export async function FilteredDashboard({
       <td className="td text-right"><MoneyCell v={x.inapp} /></td>
       <td className="td text-right"><MoneyCell v={x.spend} /></td>
       <td className="td text-right font-medium"><MoneyCell v={x.net} /></td>
-      <td className="td text-right">{int(x.installs)}</td>
     </>
   );
   const moneyHeads = (
@@ -77,10 +76,18 @@ export async function FilteredDashboard({
       <th className="th text-right">In-app</th>
       <th className="th text-right">Spend</th>
       <th className="th text-right">Net</th>
-      <th className="th text-right">Installs</th>
     </>
   );
-  const table = (title: string, head: React.ReactNode, body: React.ReactNode, foot: React.ReactNode) => (
+  // Installs belong to each app, so only the app tables have them.
+  const installsHead = <th className="th text-right">Installs</th>;
+  const table = (
+    title: string,
+    head: React.ReactNode,
+    body: React.ReactNode,
+    foot: React.ReactNode,
+    extraHead?: React.ReactNode,
+    extraFoot?: React.ReactNode,
+  ) => (
     <div className="card mt-4 overflow-x-auto">
       <div className="border-b border-gray-100 px-4 py-3 text-sm font-semibold text-gray-700">
         {title}
@@ -90,6 +97,7 @@ export async function FilteredDashboard({
           <tr>
             {head}
             {moneyHeads}
+            {extraHead}
           </tr>
         </thead>
         <tbody>{body}</tbody>
@@ -97,6 +105,7 @@ export async function FilteredDashboard({
           <tr className="bg-gray-50 font-semibold">
             {foot}
             {moneyCells(t)}
+            {extraFoot}
           </tr>
         </tfoot>
       </table>
@@ -146,9 +155,21 @@ export async function FilteredDashboard({
                   <tr key={d.key} className="border-b border-gray-50">
                     <td className="td font-medium">{fmtDate(d.key)}</td>
                     {moneyCells(d.totals)}
+                    <td className="td text-right">{int(d.totals.installs)}</td>
+                    <td className="td text-right tabular-nums">
+                      {fmtTime(rows.find((r) => r.date === d.key)?.active_users) || "–"}
+                    </td>
                   </tr>
                 )),
               <td className="td">Total</td>,
+              <>
+                {installsHead}
+                <th className="th text-right">Engagement</th>
+              </>,
+              <>
+                <td className="td text-right">{int(t.installs)}</td>
+                <td className="td" />
+              </>,
             )
           ) : (
             <>
@@ -174,9 +195,12 @@ export async function FilteredDashboard({
                     <td className="td font-medium">{a.label}</td>
                     <td className="td text-gray-500">{accountOf.get(a.key)}</td>
                     {moneyCells(a.totals)}
+                    <td className="td text-right">{int(a.totals.installs)}</td>
                   </tr>
                 )),
                 <td className="td" colSpan={2}>Grand total</td>,
+                installsHead,
+                <td className="td" />,
               )}
             </>
           )}

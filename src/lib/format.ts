@@ -60,6 +60,23 @@ export function lastEntryDate(now: Date = new Date()): string {
   return d.toISOString().slice(0, 10);
 }
 
+/*
+ * Engagement time is typed as minutes:seconds and stored as whole seconds, in
+ * the database column that was first meant for active users.
+ */
+export function fmtTime(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined) return "";
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+/** "2:07" (or "2.07") gives 127, an empty box gives null, anything else undefined. */
+export function parseTime(text: string): number | null | undefined {
+  const s = text.trim();
+  if (!s) return null;
+  const m = s.match(/^(\d{1,4}):([0-5]?\d)$/) ?? s.match(/^(\d{1,4})\.([0-5]\d)$/);
+  return m ? Number(m[1]) * 60 + Number(m[2]) : undefined;
+}
+
 export function monthLabel(ym: string): string {
   const [y, m] = ym.split("-").map(Number);
   return new Date(y, m - 1, 1).toLocaleDateString("en-US", {

@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { saveAppOrder, saveDailyMetric } from "@/lib/actions";
-import { money, fmtDate } from "@/lib/format";
+import { money, fmtDate, fmtTime, parseTime } from "@/lib/format";
 import { setUnsaved, type UnsavedItem } from "@/lib/unsaved";
 
 export interface EntryRow {
@@ -17,7 +17,8 @@ export interface EntryRow {
   campaign_spend: number;
   installs: number | null;
   uninstalls: number | null;
-  active_users: number | null;
+  /** Engagement time as typed, "2:07"; empty when there is none. */
+  engagement: string;
   exists: boolean;
 }
 
@@ -28,7 +29,7 @@ type Vals = Pick<
   | "campaign_spend"
   | "installs"
   | "uninstalls"
-  | "active_users"
+  | "engagement"
 >;
 
 const FIELDS: (keyof Vals)[] = [
@@ -37,7 +38,7 @@ const FIELDS: (keyof Vals)[] = [
   "campaign_spend",
   "installs",
   "uninstalls",
-  "active_users",
+  "engagement",
 ];
 
 const COLUMN_NAMES: Record<keyof Vals, string> = {
@@ -46,7 +47,7 @@ const COLUMN_NAMES: Record<keyof Vals, string> = {
   campaign_spend: "Spend",
   installs: "Installs",
   uninstalls: "Uninstalls",
-  active_users: "Active",
+  engagement: "Engagement time",
 };
 
 function valsOf(r: EntryRow): Vals {
@@ -56,9 +57,11 @@ function valsOf(r: EntryRow): Vals {
     campaign_spend: r.campaign_spend,
     installs: r.installs,
     uninstalls: r.uninstalls,
-    active_users: r.active_users,
+    engagement: r.engagement,
   };
 }
+
+const shown = (v: string | number | null) => (v === null || v === "" ? "empty" : v);
 
 function isDirty(a: Vals, b: Vals): boolean {
   return FIELDS.some((f) => (a[f] ?? null) !== (b[f] ?? null));
@@ -74,6 +77,8 @@ export function EntryGrid({ date, rows }: { date: string; rows: EntryRow[] }) {
   const [saving, setSaving] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [flash, setFlash] = useState<string | null>(null);
+  // Why rows were not saved. Shown until something is changed.
+  const [error, setError] = useState<string | null>(null);
 
   // While arranging, the order from before is kept so Cancel can restore it.
   const [orderBefore, setOrderBefore] = useState<string[] | null>(null);
@@ -192,6 +197,7 @@ export function EntryGrid({ date, rows }: { date: string; rows: EntryRow[] }) {
   function update(i: number, patch: Partial<EntryRow>) {
     setState((s) => s.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));
     setFlash(null);
+    setError(null);
   }
 
   async function saveAll(): Promise<boolean> {
@@ -199,7 +205,8 @@ export function EntryGrid({ date, rows }: { date: string; rows: EntryRow[] }) {
     setSaving(true);
     setProgress({ done: 0, total: dirtyIdx.length });
     const savedIds: string[] = [];
-    let failed = 0;
+    const failures: string[] = [];
+    setError(null);
 
     for (const i of dirtyIdx) {
       const r = state[i];
@@ -211,31 +218,40 @@ export function EntryGrid({ date, rows }: { date: string; rows: EntryRow[] }) {
       fd.set("campaign_spend", String(r.campaign_spend ?? 0));
       if (r.installs != null) fd.set("installs", String(r.installs));
       if (r.uninstalls != null) fd.set("uninstalls", String(r.uninstalls));
-      if (r.active_users != null) fd.set("active_users", String(r.active_users));
+      fd.set("engagement", r.engagement);
 
       const res = await saveDailyMetric(fd);
       if (res.ok) savedIds.push(r.app_id);
-      else failed++;
+      else failures.push(`${r.app_name}: ${res.error ?? "could not save"}`);
       setProgress((p) => ({ ...p, done: p.done + 1 }));
     }
 
     // Advance baseline for everything that saved -> those rows are clean again.
+    // A saved time is shown the standard way, so "2.07" becomes "2:07".
+    const tidy = (text: string) => fmtTime(parseTime(text));
     setBaseline((b) => {
       const next = { ...b };
-      for (const r of state) if (savedIds.includes(r.app_id)) next[r.app_id] = valsOf(r);
+      for (const r of state)
+        if (savedIds.includes(r.app_id))
+          next[r.app_id] = { ...valsOf(r), engagement: tidy(r.engagement) };
       return next;
     });
     setState((s) =>
-      s.map((r) => (savedIds.includes(r.app_id) ? { ...r, exists: true } : r)),
+      s.map((r) =>
+        savedIds.includes(r.app_id)
+          ? { ...r, engagement: tidy(r.engagement), exists: true }
+          : r,
+      ),
     );
     setSaving(false);
-    setFlash(
-      failed === 0
-        ? `Saved ${savedIds.length} ${savedIds.length === 1 ? "app" : "apps"}.`
-        : `Saved ${savedIds.length}, ${failed} failed — check highlighted rows.`,
-    );
+    if (failures.length === 0) {
+      setFlash(`Saved ${savedIds.length} ${savedIds.length === 1 ? "app" : "apps"}.`);
+    } else {
+      const more = failures.length > 1 ? ` (and ${failures.length - 1} more)` : "";
+      setError(`Not saved. ${failures[0]}${more}`);
+    }
     router.refresh();
-    return failed === 0;
+    return failures.length === 0;
   }
 
   // Tell the sign-out / leave notice what is unsaved and where.
@@ -252,7 +268,7 @@ export function EntryGrid({ date, rows }: { date: string; rows: EntryRow[] }) {
         account: r.network_name,
         app: r.app_name,
         text: changed
-          .map((f) => `${COLUMN_NAMES[f]}: ${old[f] ?? "empty"} → ${r[f] ?? "empty"}`)
+          .map((f) => `${COLUMN_NAMES[f]}: ${shown(old[f])} → ${shown(r[f])}`)
           .join(", "),
         find: `tr[data-app="${r.app_id}"] input[data-field="${changed[0]}"]`,
       };
@@ -287,6 +303,7 @@ export function EntryGrid({ date, rows }: { date: string; rows: EntryRow[] }) {
   function discard() {
     setState((s) => s.map((r) => ({ ...r, ...baseline[r.app_id] })));
     setFlash(null);
+    setError(null);
   }
 
   // Group rows by network (category), preserving index into `state`.
@@ -335,7 +352,7 @@ export function EntryGrid({ date, rows }: { date: string; rows: EntryRow[] }) {
                 <NumTh>Spend $</NumTh>
                 <NumTh>Installs</NumTh>
                 <NumTh>Uninstalls</NumTh>
-                <NumTh>Active</NumTh>
+                <NumTh>Engagement</NumTh>
                 <NumTh>Net</NumTh>
               </tr>
             </thead>
@@ -424,7 +441,7 @@ export function EntryGrid({ date, rows }: { date: string; rows: EntryRow[] }) {
                           <NumCell field="campaign_spend" v={r.campaign_spend} money onChange={(v) => update(i, { campaign_spend: v ?? 0 })} />
                           <NumCell field="installs" v={r.installs} onChange={(v) => update(i, { installs: v })} />
                           <NumCell field="uninstalls" v={r.uninstalls} onChange={(v) => update(i, { uninstalls: v })} />
-                          <NumCell field="active_users" v={r.active_users} onChange={(v) => update(i, { active_users: v })} />
+                          <TimeCell v={r.engagement} onChange={(v) => update(i, { engagement: v })} />
                           <td
                             className={`td text-right font-semibold ${
                               net < 0 ? "text-neg" : "text-gray-900"
@@ -451,6 +468,8 @@ export function EntryGrid({ date, rows }: { date: string; rows: EntryRow[] }) {
               <span>
                 Saving… {progress.done}/{progress.total}
               </span>
+            ) : error ? (
+              <span className="font-medium text-neg">{error}</span>
             ) : dirtyIdx.length > 0 ? (
               <span className="font-medium text-amber-700">
                 {dirtyIdx.length} unsaved {dirtyIdx.length === 1 ? "change" : "changes"}
@@ -503,6 +522,36 @@ function moveDown(e: React.KeyboardEvent<HTMLInputElement>) {
   next.focus({ preventScroll: true });
   next.scrollIntoView({ block: "nearest" }); // keeps it clear of the Save bar
   next.select(); // so typing replaces the old figure
+}
+
+const CELL =
+  "scroll-mb-24 scroll-mt-16 w-24 rounded-md border bg-transparent px-2 py-1.5 text-right tabular-nums outline-none focus:border-brand-500 focus:bg-white focus:ring-2 focus:ring-brand-500/20";
+
+/** Minutes and seconds, for example 2:07. */
+function TimeCell({ v, onChange }: { v: string; onChange: (v: string) => void }) {
+  const wrong = parseTime(v) === undefined;
+  return (
+    <td className="td p-1 text-right">
+      <input
+        type="text"
+        inputMode="decimal"
+        enterKeyHint="next"
+        data-field="engagement"
+        aria-label="Engagement time in minutes and seconds"
+        aria-invalid={wrong}
+        title={wrong ? "Type minutes and seconds, for example 2:07" : undefined}
+        onKeyDown={moveDown}
+        className={`${CELL} ${wrong ? "border-neg" : "border-transparent hover:border-gray-200"}`}
+        value={v}
+        placeholder="m:ss"
+        onChange={(e) => onChange(e.target.value)}
+        onBlur={() => {
+          const seconds = parseTime(v);
+          if (typeof seconds === "number") onChange(fmtTime(seconds));
+        }}
+      />
+    </td>
+  );
 }
 
 function NumCell({
