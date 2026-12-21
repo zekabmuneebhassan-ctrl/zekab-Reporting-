@@ -6,8 +6,8 @@ import {
   getMonthTotals,
 } from "@/lib/queries";
 import type { MetricJoinRow } from "@/lib/queries";
-import { money, monthLabel, isoDate, fmtDate, pctChange } from "@/lib/format";
-import { MonthCompareChart } from "@/components/charts";
+import { money, monthLabel, isoDate } from "@/lib/format";
+import { MonthComparison } from "@/components/month-comparison";
 import { PageHeader, EmptyState } from "@/components/ui";
 import { MonthPicker } from "@/components/date-picker";
 
@@ -49,8 +49,8 @@ export default async function MonthlyPage({
   const { from, to } = monthBounds(ym);
   const [rows, totals] = await Promise.all([
     getMetricsRange(from, to),
-    // Up to the last 12 months that have data, oldest first.
-    getMonthTotals(months.slice(0, 12).reverse()),
+    // Every month that has data, oldest first.
+    getMonthTotals([...months].reverse()),
   ]);
   // The newest month is usually still being filled in.
   const unfinished =
@@ -78,7 +78,8 @@ export default async function MonthlyPage({
     add(d.grand, r);
   }
 
-  const dates = [...byDate.keys()].sort();
+  // Newest day first.
+  const dates = [...byDate.keys()].sort().reverse();
   const monthGrand = zero();
   const netTotals = new Map<string, Cell>(networkNames.map((n) => [n, zero()]));
   for (const [, d] of byDate) {
@@ -179,87 +180,6 @@ export default async function MonthlyPage({
           </table>
         </div>
       )}
-    </div>
-  );
-}
-
-function shortMonth(ym: string) {
-  const [y, mo] = ym.split("-").map(Number);
-  return new Date(y, mo - 1, 1).toLocaleDateString("en-US", { month: "short", year: "2-digit" });
-}
-
-function MonthComparison({
-  totals,
-  selected,
-  unfinished,
-  upTo,
-}: {
-  totals: (Cell & { ym: string })[];
-  selected: string;
-  unfinished: string | null;
-  upTo: string | null;
-}) {
-  const round = (v: number) => Math.round(v * 100) / 100;
-  return (
-    <div className="card mb-4 p-4">
-      <h2 className="text-sm font-semibold text-gray-700">Month by month</h2>
-      {unfinished && upTo && (
-        <p className="text-xs text-gray-500">
-          {monthLabel(unfinished)} is not finished yet (data up to {fmtDate(upTo)}).
-        </p>
-      )}
-      <div className="mt-2">
-        <MonthCompareChart
-          data={totals.map((t) => ({
-            label: shortMonth(t.ym) + (t.ym === unfinished ? " (so far)" : ""),
-            admob: round(t.admob),
-            inapp: round(t.inapp),
-            spend: round(t.spend),
-            net: round(t.net),
-          }))}
-        />
-      </div>
-      <div className="mt-3 overflow-x-auto">
-        <table className="min-w-full">
-          <thead className="border-b border-gray-100">
-            <tr>
-              <th className="th">Month</th>
-              <th className="th text-right">AdMob</th>
-              <th className="th text-right">In-app</th>
-              <th className="th text-right">Spend</th>
-              <th className="th text-right">Net</th>
-              <th className="th text-right">Net vs month before</th>
-            </tr>
-          </thead>
-          <tbody>
-            {totals.map((t, i) => {
-              const change = i > 0 ? pctChange(t.net, totals[i - 1].net) : null;
-              return (
-                <tr
-                  key={t.ym}
-                  className={`border-b border-gray-50 ${t.ym === selected ? "bg-brand-50" : ""}`}
-                >
-                  <td className="td font-medium">
-                    {monthLabel(t.ym)}
-                    {t.ym === unfinished ? " (so far)" : ""}
-                  </td>
-                  <td className="td text-right tabular-nums">{money(t.admob)}</td>
-                  <td className="td text-right tabular-nums">{money(t.inapp)}</td>
-                  <td className="td text-right tabular-nums">{money(t.spend)}</td>
-                  <td className="td text-right font-medium tabular-nums">{money(t.net)}</td>
-                  <td
-                    className={`td text-right tabular-nums ${
-                      change === null ? "text-gray-400" : change < 0 ? "text-neg" : "text-pos"
-                    }`}
-                  >
-                    {change === null ? "–" : `${change < 0 ? "▼" : "▲"} ${Math.abs(change).toFixed(1)}%`}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
     </div>
   );
 }
