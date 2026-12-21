@@ -43,13 +43,16 @@ export async function updateSession(request: NextRequest) {
   };
 
   const path = request.nextUrl.pathname;
-  const isAuthRoute = path.startsWith("/login") || path.startsWith("/auth");
+  const isAuthRoute =
+    path.startsWith("/login") || path.startsWith("/auth") || path.startsWith("/forgot-password");
+  // Opened from an emailed link, by someone who may or may not be signed in.
+  const isSetPassword = path.startsWith("/set-password");
 
   // Server actions (Save buttons) check the sign-in themselves; redirecting
   // them here would break their reply.
   if (request.headers.has("next-action")) return response;
 
-  if (!user && !isAuthRoute) {
+  if (!user && !isAuthRoute && !isSetPassword) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     url.searchParams.set("redirectedFrom", path);

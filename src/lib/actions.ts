@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { requireImport, requireRole, requireUser } from "@/lib/auth";
 import { getApps, getMetricsRange, getNetworks } from "@/lib/queries";
@@ -266,14 +267,14 @@ export async function setImportAccess(
 
 /**
  * Admin-only: create a new member (auth user) with an editor/viewer role.
- * Uses the service-role client (required to create auth users). The new user
- * can sign in immediately with the temporary password, which is returned so the
- * admin can share it. Admins are intentionally NOT creatable here — promote an
+ * Uses the service-role client (required to create auth users). Either an
+ * invitation is emailed, so the person proves the address is theirs and chooses
+ * a password, or a temporary password is returned for the admin to share. Admins are intentionally NOT creatable here — promote an
  * existing user via setUserRole if you need another admin.
  */
 export async function createMember(
   form: FormData,
-): Promise<ActionResult & { tempPassword?: string; email?: string }> {
+): Promise<ActionResult & { tempPassword?: string; email?: string; invited?: boolean }> {
   await requireRole(["admin"]);
 
   const email = String(form.get("email") || "").trim().toLowerCase();
@@ -286,22 +287,32 @@ export async function createMember(
   if (role !== "editor" && role !== "viewer") {
     return { ok: false, error: "Role must be editor or viewer." };
   }
+  const invite = form.get("method") === "invite";
   const password =
     provided.length >= 8 ? provided : generatePassword();
 
   const admin = createServiceClient();
 
-  // 1) Create the auth user (email pre-confirmed so they can log in now).
-  const { data, error } = await admin.auth.admin.createUser({
-    email,
-    password,
-    email_confirm: true,
-  });
+  // 1) Create the auth user: by invitation, or ready to sign in straight away.
+  const origin = (await headers()).get("origin") ?? "";
+  const { data, error } = invite
+    ? await admin.auth.admin.inviteUserByEmail(email, {
+        redirectTo: `${origin}/set-password`,
+      })
+    : await admin.auth.admin.createUser({ email, password, email_confirm: true });
   if (error || !data.user) {
-    return {
-      ok: false,
-      error: error?.message ?? "Could not create the user.",
-    };
+    const message = error?.message ?? "Could not create the user.";
+    if (invite && /rate limit/i.test(message)) {
+      return { ok: false, error: "Too many emails for now. Try again later." };
+    }
+    if (invite && /not authorized|sending|smtp/i.test(message)) {
+      return {
+        ok: false,
+        error:
+          "The email could not be sent. Set up email sending in Supabase, or choose a temporary password instead.",
+      };
+    }
+    return { ok: false, error: message };
   }
 
   // 2) Set their role. A trigger already inserted a 'viewer' row; upsert the
@@ -315,7 +326,7 @@ export async function createMember(
   if (roleErr) return { ok: false, error: roleErr.message };
 
   revalidatePath("/admin/users");
-  return { ok: true, tempPassword: password, email };
+  return invite ? { ok: true, invited: true, email } : { ok: true, tempPassword: password, email };
 }
 
 const EXPORT_COLUMNS = [

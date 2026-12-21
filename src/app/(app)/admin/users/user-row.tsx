@@ -16,6 +16,7 @@ interface Props {
   networks: { id: string; name: string }[];
   isSelf: boolean;
   importOpen: boolean;
+  invitePending: boolean;
   profile?: { name: string; avatarUrl: string | null };
 }
 
@@ -25,7 +26,7 @@ function sameScope(a: string[], b: string[]): boolean {
   return [...a].sort().every((v, i) => v === sortedB[i]);
 }
 
-export function UserRow({ user, networks, isSelf, importOpen, profile }: Props) {
+export function UserRow({ user, networks, isSelf, importOpen, invitePending, profile }: Props) {
   const router = useRouter();
   const [role, setRole] = useState(user.role);
   const [scope, setScope] = useState<string[]>(user.network_scope ?? []);
@@ -161,9 +162,13 @@ export function UserRow({ user, networks, isSelf, importOpen, profile }: Props) 
         )}
       </td>
       <td className="td text-xs text-gray-500">
-        {user.last_sign_in
-          ? new Date(user.last_sign_in).toLocaleString()
-          : "never"}
+        {invitePending ? (
+          <span className="chip bg-amber-100 text-amber-800">Invite not accepted yet</span>
+        ) : user.last_sign_in ? (
+          new Date(user.last_sign_in).toLocaleString()
+        ) : (
+          "never"
+        )}
       </td>
       <td className="td">
         <div className="flex items-center gap-2">

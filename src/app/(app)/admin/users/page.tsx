@@ -30,6 +30,10 @@ export default async function UsersPage() {
       .map((u) => u.id),
   );
   const users = (data as AdminUser[]) ?? [];
+  // Invited people who have not opened their link yet.
+  const pending = new Set(
+    (auth.data?.users ?? []).filter((u) => !u.email_confirmed_at).map((u) => u.id),
+  );
 
   const profiles = new Map(
     (auth.data?.users ?? []).map((u) => [
@@ -72,6 +76,7 @@ export default async function UsersPage() {
                   key={u.user_id}
                   user={u}
                   importOpen={canImport.has(u.user_id)}
+                  invitePending={pending.has(u.user_id)}
                   profile={profiles.get(u.user_id)}
                   networks={networks.map((n) => ({ id: n.id, name: n.name }))}
                   isSelf={u.user_id === me.id}
