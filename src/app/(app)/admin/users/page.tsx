@@ -19,10 +19,12 @@ interface AdminUser {
 export default async function UsersPage() {
   const me = await requireRole(["admin"]);
   const supabase = await createClient();
-  const [{ data }, networks, auth] = await Promise.all([
+  const [{ data }, networks, auth, viewLimit] = await Promise.all([
     supabase.rpc("admin_list_users"),
     getNetworks(),
     createServiceClient().auth.admin.listUsers({ perPage: 1000 }),
+    // Exists only once 0005_view_scope.sql has been run in Supabase.
+    supabase.rpc("my_scope"),
   ]);
   const canImport = new Set(
     (auth.data?.users ?? [])
@@ -55,6 +57,17 @@ export default async function UsersPage() {
         <AddMember />
       </div>
 
+      {viewLimit.error && (
+        <p className="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          Hiding accounts is not switched on yet, so everyone can still see every account. Run
+          supabase/migrations/0005_view_scope.sql once in the Supabase SQL Editor.
+        </p>
+      )}
+      <p className="mb-2 text-xs text-gray-500">
+        Tick the accounts an editor or viewer may use, then press Save. Nothing ticked means all
+        accounts.
+      </p>
+
       {users.length === 0 ? (
         <EmptyState message="No users found." />
       ) : (
@@ -64,7 +77,7 @@ export default async function UsersPage() {
               <tr>
                 <th className="th">Email</th>
                 <th className="th">Role</th>
-                <th className="th">Account scope (editors)</th>
+                <th className="th">Accounts they get</th>
                 <th className="th">File import</th>
                 <th className="th">Last sign-in</th>
                 <th className="th"></th>

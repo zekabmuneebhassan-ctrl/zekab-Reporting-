@@ -226,14 +226,14 @@ export async function setDeleted(
   return { ok: true };
 }
 
-/** Admin: set a user's role and optional network scope. */
+/** Admin: set a user's role and, for editors and viewers, which accounts they get. */
 export async function setUserRole(form: FormData): Promise<ActionResult> {
   await requireRole(["admin"]);
   const supabase = await createClient();
   const user_id = String(form.get("user_id"));
   const role = String(form.get("role")) as "admin" | "editor" | "viewer";
   const scopeRaw = form.getAll("network_scope").map(String).filter(Boolean);
-  const network_scope = scopeRaw.length ? scopeRaw : null;
+  const network_scope = role !== "admin" && scopeRaw.length ? scopeRaw : null;
 
   if (!user_id) return { ok: false, error: "Missing user." };
   const { error } = await supabase
@@ -474,7 +474,7 @@ export async function bulkImportSmart(
     if (!isAdmin) {
       return {
         ok: false,
-        error: `Account "${name}" doesn't exist yet — ask an admin to add it first.`,
+        error: `Account "${name}" doesn't exist, or you don't have access to it. Ask an admin.`,
       };
     }
     const { data: inserted, error } = await supabase

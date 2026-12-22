@@ -54,7 +54,8 @@ export function UserRow({ user, networks, isSelf, importOpen, invitePending, pro
     }
   }
 
-  const scopeEnabled = role === "editor";
+  // Admins always have every account.
+  const scopeEnabled = role !== "admin";
   const [switching, setSwitching] = useState(false);
 
   // Takes effect at once; it is separate from the role's Save button.
@@ -110,7 +111,7 @@ export function UserRow({ user, networks, isSelf, importOpen, invitePending, pro
       </td>
       <td className="td">
         {scopeEnabled ? (
-          <div className="flex flex-wrap gap-2">
+          <div className="flex min-w-[17rem] flex-wrap gap-x-3 gap-y-1">
             {networks.map((n) => (
               <label key={n.id} className="flex items-center gap-1 text-xs">
                 <input
@@ -132,7 +133,7 @@ export function UserRow({ user, networks, isSelf, importOpen, invitePending, pro
             </span>
           </div>
         ) : (
-          <span className="text-xs text-gray-400">n/a</span>
+          <span className="text-xs text-gray-400">All accounts</span>
         )}
       </td>
       <td className="td">
