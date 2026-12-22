@@ -4,12 +4,15 @@ import {
   getAvailableMonths,
   getLatestDate,
   getMonthTotals,
+  getNetworks,
+  getApps,
 } from "@/lib/queries";
 import type { MetricJoinRow } from "@/lib/queries";
 import { money, monthLabel, isoDate } from "@/lib/format";
 import { MonthComparison } from "@/components/month-comparison";
 import { PageHeader, EmptyState } from "@/components/ui";
 import { MonthPicker } from "@/components/date-picker";
+import { InstallsTable } from "./installs-table";
 
 export const dynamic = "force-dynamic";
 
@@ -47,10 +50,12 @@ export default async function MonthlyPage({
     (latest ? latest.slice(0, 7) : isoDate(new Date()).slice(0, 7));
 
   const { from, to } = monthBounds(ym);
-  const [rows, totals] = await Promise.all([
+  const [rows, totals, accounts, apps] = await Promise.all([
     getMetricsRange(from, to),
     // Every month that has data, oldest first.
     getMonthTotals([...months].reverse()),
+    getNetworks(),
+    getApps(),
   ]);
   // The newest month is usually still being filled in.
   const unfinished =
@@ -179,6 +184,10 @@ export default async function MonthlyPage({
             </tfoot>
           </table>
         </div>
+      )}
+
+      {rows.length > 0 && (
+        <InstallsTable ym={ym} rows={rows} dates={dates} accounts={accounts} apps={apps} />
       )}
     </div>
   );
