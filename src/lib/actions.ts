@@ -657,3 +657,26 @@ function numOrNull(v: FormDataEntryValue | null): number | null {
 }
 
 export { requireUser };
+
+/**
+ * Admin-only: give someone who forgot their password a new temporary one, which
+ * the admin passes on. Your own password is changed on My profile instead.
+ */
+export async function resetMemberPassword(
+  user_id: string,
+): Promise<ActionResult & { tempPassword?: string }> {
+  const me = await requireRole(["admin"]);
+  if (!user_id) return { ok: false, error: "Missing user." };
+  if (user_id === me.id) {
+    return { ok: false, error: "Change your own password under Edit profile." };
+  }
+  const password = generatePassword();
+  const { error } = await createServiceClient().auth.admin.updateUserById(user_id, {
+    password,
+    // Lets someone who never opened an invitation sign in too.
+    email_confirm: true,
+  });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/admin/users");
+  return { ok: true, tempPassword: password };
+}

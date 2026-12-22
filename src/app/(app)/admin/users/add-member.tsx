@@ -9,7 +9,7 @@ export function AddMember() {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [method, setMethod] = useState<"invite" | "password">("invite");
+  const [method, setMethod] = useState<"invite" | "password">("password");
   const [invited, setInvited] = useState<string | null>(null);
   const [created, setCreated] = useState<{ email: string; password: string } | null>(
     null,
@@ -25,7 +25,7 @@ export function AddMember() {
     if (res.ok && res.invited && res.email) {
       setInvited(res.email);
       form.reset();
-      setMethod("invite");
+      setMethod("password");
       router.refresh();
     } else if (res.ok && res.tempPassword && res.email) {
       setCreated({ email: res.email, password: res.tempPassword });

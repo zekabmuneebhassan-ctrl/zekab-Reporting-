@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { setUserRole, deleteMember, setImportAccess } from "@/lib/actions";
+import { setUserRole, deleteMember, setImportAccess, resetMemberPassword } from "@/lib/actions";
 import { Avatar } from "@/components/avatar";
 
 interface Props {
@@ -68,6 +68,22 @@ export function UserRow({ user, networks, isSelf, importOpen, invitePending, pro
     setSwitching(false);
   }
 
+  const [resetting, setResetting] = useState(false);
+  const [newPassword, setNewPassword] = useState<string | null>(null);
+
+  async function resetPassword() {
+    if (!confirm(`Give ${user.email} a new password? Their old one will stop working.`)) {
+      return;
+    }
+    setResetting(true);
+    setRemoveError(null);
+    setNewPassword(null);
+    const res = await resetMemberPassword(user.user_id);
+    setResetting(false);
+    if (res.ok && res.tempPassword) setNewPassword(res.tempPassword);
+    else setRemoveError(res.error ?? "Could not reset the password.");
+  }
+
   async function save() {
     setBusy(true);
     const fd = new FormData();
@@ -95,8 +111,37 @@ export function UserRow({ user, networks, isSelf, importOpen, invitePending, pro
             <div className={profile?.name ? "text-xs font-normal text-gray-500" : ""}>
               {user.email}
             </div>
+            {!isSelf && (
+              <button
+                type="button"
+                className="text-xs font-normal text-brand-600 hover:underline disabled:opacity-50"
+                onClick={resetPassword}
+                disabled={resetting}
+              >
+                {resetting ? "Resetting…" : "Reset password"}
+              </button>
+            )}
           </div>
         </div>
+        {newPassword && (
+          <div className="mt-2 rounded-lg border border-green-200 bg-green-50 p-2 text-xs font-normal text-green-900">
+            <p>New password. Send it to them now; it is shown only once.</p>
+            <div className="mt-1 flex items-center gap-2">
+              <span className="rounded bg-white px-2 py-1 font-mono ring-1 ring-gray-200">
+                {newPassword}
+              </span>
+              <button
+                type="button"
+                className="btn-ghost px-2 py-1 text-xs"
+                onClick={() =>
+                  navigator.clipboard?.writeText(`Email: ${user.email}\nPassword: ${newPassword}`)
+                }
+              >
+                Copy
+              </button>
+            </div>
+          </div>
+        )}
       </td>
       <td className="td">
         <select

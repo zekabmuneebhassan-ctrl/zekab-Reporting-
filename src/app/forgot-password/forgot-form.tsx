@@ -3,6 +3,9 @@
 import { useState } from "react";
 import Link from "next/link";
 import { createClient } from "@supabase/supabase-js";
+import { hasAccount } from "./actions";
+
+const NOT_SENT = "The email could not be sent. Please ask your admin for help.";
 
 export function ForgotForm() {
   const [email, setEmail] = useState("");
@@ -14,6 +17,11 @@ export function ForgotForm() {
     e.preventDefault();
     setLoading(true);
     setError(null);
+    if (!(await hasAccount(email).catch(() => true))) {
+      setLoading(false);
+      setError(NOT_SENT);
+      return;
+    }
     // A separate client whose email link also works when opened on another
     // device, such as a phone. It keeps no sign-in of its own.
     const supabase = createClient(
@@ -36,7 +44,7 @@ export function ForgotForm() {
       setError(
         error.status === 429
           ? "Too many emails were asked for. Please try again later."
-          : "The email could not be sent. Please ask your admin for help.",
+          : NOT_SENT,
       );
       return;
     }
@@ -55,8 +63,8 @@ export function ForgotForm() {
     return (
       <div className="space-y-4">
         <p className="rounded-lg bg-green-50 px-3 py-3 text-sm text-green-900">
-          If there is an account for <strong className="break-all">{email.trim()}</strong>, an
-          email with a link is on its way. Check your spam folder too.
+          An email with a link is on its way to{" "}
+          <strong className="break-all">{email.trim()}</strong>. Check your spam folder too.
         </p>
         {back}
       </div>
