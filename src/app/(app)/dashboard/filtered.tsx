@@ -78,8 +78,13 @@ export async function FilteredDashboard({
       <th className="th text-right">Net</th>
     </>
   );
-  // Installs belong to each app, so only the app tables have them.
-  const installsHead = <th className="th text-right">Installs</th>;
+  // Installs and uninstalls belong to each app, so only the app tables have them.
+  const installsHead = (
+    <>
+      <th className="th text-right">Installs</th>
+      <th className="th text-right">Uninstalls</th>
+    </>
+  );
   const table = (
     title: string,
     head: React.ReactNode,
@@ -156,6 +161,7 @@ export async function FilteredDashboard({
                     <td className="td font-medium">{fmtDate(d.key)}</td>
                     {moneyCells(d.totals)}
                     <td className="td text-right">{int(d.totals.installs)}</td>
+                    <td className="td text-right">{int(d.totals.uninstalls)}</td>
                     <td className="td text-right tabular-nums">
                       {fmtTime(rows.find((r) => r.date === d.key)?.active_users) || "–"}
                     </td>
@@ -168,6 +174,7 @@ export async function FilteredDashboard({
               </>,
               <>
                 <td className="td text-right">{int(t.installs)}</td>
+                <td className="td text-right">{int(t.uninstalls)}</td>
                 <td className="td" />
               </>,
             )
@@ -196,11 +203,12 @@ export async function FilteredDashboard({
                     <td className="td text-gray-500">{accountOf.get(a.key)}</td>
                     {moneyCells(a.totals)}
                     <td className="td text-right">{int(a.totals.installs)}</td>
+                    <td className="td text-right">{int(a.totals.uninstalls)}</td>
                   </tr>
                 )),
                 <td className="td" colSpan={2}>Grand total</td>,
                 installsHead,
-                <td className="td" />,
+                <td className="td" colSpan={2} />,
               )}
             </>
           )}

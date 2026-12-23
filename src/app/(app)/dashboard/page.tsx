@@ -253,6 +253,7 @@ export default async function DashboardPage({
                   <th className="th text-right">Spend</th>
                   <th className="th text-right">Net</th>
                   <th className="th text-right">Installs</th>
+                  <th className="th text-right">Uninstalls</th>
                   <th className="th text-right">Engagement</th>
                   <th className="th">Source</th>
                 </tr>
@@ -276,6 +277,7 @@ export default async function DashboardPage({
                       <td className="td text-right"><MoneyCell v={r.campaign_spend} /></td>
                       <td className="td text-right"><MoneyCell v={r.net} /></td>
                       <td className="td text-right">{int(r.installs)}</td>
+                      <td className="td text-right">{int(r.uninstalls)}</td>
                       <td className="td text-right tabular-nums">{fmtTime(r.active_users) || "–"}</td>
                       <td className="td">
                         <span className="rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-500">
